@@ -130,7 +130,7 @@ function decodeAll() {
   for (const [name, url] of Object.entries(sources) as [SoundName, string][]) bufferFor(name, url);
 }
 
-function bufferFor(name: SoundName, url: string): AudioBuffer | null | Promise<AudioBuffer | null> {
+function bufferFor(name: string, url: string): AudioBuffer | null | Promise<AudioBuffer | null> {
   const ctx = context;
   if (!ctx) return null;
   if (buffers.has(url)) return buffers.get(url)!;
@@ -229,4 +229,34 @@ function start(name: SoundName, buffer: AudioBuffer) {
 /** Context state, for debugging (e.g. from the devtools console). */
 export function audioState(): string {
   return context ? `${context.state}, ${buffers.size} sounds` : 'not started';
+}
+
+/** The shared context's clock, or null before any sound has started it. */
+export function audioTime(): number | null {
+  return context?.currentTime ?? null;
+}
+
+/** The shared context, creating it if audio is available. Null when the
+ * platform has no `AudioContext` (tests, and the first moment of a page). */
+export function sharedAudio(): AudioContext | null {
+  return init();
+}
+
+/** Starts decoding `url` if it isn't already. A clip that can't be decoded
+ * is logged and remembered as absent, so playback stays quiet instead of
+ * raising. `label` is only for that log line. */
+export function prepareClip(url: string, label: string): AudioBuffer | null | Promise<AudioBuffer | null> {
+  try {
+    if (!init()) return null;
+    return bufferFor(label, url);
+  } catch (e) {
+    console.warn(`couldn't prepare ${label}:`, e);
+    return null;
+  }
+}
+
+/** A clip that's already decoded, or null while it's decoding, failed, or unknown. */
+export function decodedClip(url: string): AudioBuffer | null {
+  const found = buffers.get(url);
+  return found instanceof AudioBuffer ? found : null;
 }

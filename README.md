@@ -47,8 +47,9 @@ game archive offline. It runs on Windows, Linux and macOS.
   pop out into a window of its own and dock back.
 - A position editor: set up any position, then analyse it, play from it
   or search for it.
-- Clocks and time controls (fractions of a second too), sounds, board
-  and piece themes, and light and dark colors.
+- Clocks and time controls (fractions of a second too), sounds, a voice
+  counting down your own last ten seconds, board and piece themes, and
+  light and dark colors.
 
 **Analysis**
 
