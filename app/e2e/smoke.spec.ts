@@ -279,7 +279,7 @@ test('? opens and closes the keyboard help; k and j step through moves', async (
   const help = page.getByRole('dialog', { name: 'Keyboard and mouse' });
   await page.keyboard.press('?');
   await expect(help).toBeVisible();
-  await expect(help.getByText('Flip the board')).toBeVisible();
+  await expect(help.getByText('Turn the board: gold, silver, neutral')).toBeVisible();
   // Keys meant for the board do nothing while the help is open.
   const ply = () => page.evaluate(() => window.__arimaa!.state()!.ply);
   const before = await ply();

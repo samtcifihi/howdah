@@ -148,8 +148,9 @@ the client has to trust the user and community norms (Brian,
   `settings` when another window saves them, so a theme or sound change
   applies everywhere.
 - Things that are per window stay per session: the board's orientation
-  (gold's view, silver's, or neutral), the analysis engine and whether
-  analysis is on, the folded panels.
+  (gold's view, silver's, or neutral; a game being watched opens in the
+  neutral view), the analysis engine and whether analysis is on, the
+  folded panels.
 - Engines: the "shares the CPU" note counts engines running in every
   session, not just this one.
 

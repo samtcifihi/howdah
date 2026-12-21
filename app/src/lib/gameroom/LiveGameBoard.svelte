@@ -58,9 +58,9 @@
   }
 </script>
 
-{#snippet bar(side: Color)}
+{#snippet bar(side: Color, mirrored = false)}
   {@const p = player(side)}
-  <div class="bar" class:to-move={p?.toMove}>
+  <div class="bar" class:to-move={p?.toMove} class:mirrored>
     <span class="dot {side}"></span>
     <span class="name">{p?.name ?? (side === 'gold' ? 'Gold' : 'Silver')}</span>
     {#if p?.rating}<span class="rating">{p.rating}</span>{/if}
@@ -70,11 +70,11 @@
 {/snippet}
 
 <aside class="live-board" aria-label="Game {preview.gid}">
-  {@render bar('silver')}
-  <div class="board">
-    {#if view}<MiniBoard position={view.position} {theme} perspective="gold" model={preview.model} />{/if}
-  </div>
   {@render bar('gold')}
+  <div class="board">
+    {#if view}<MiniBoard position={view.position} {theme} perspective="neutral" model={preview.model} />{/if}
+  </div>
+  {@render bar('silver', true)}
   {#if result}
     <p class="status" role="status"><strong>{result}</strong></p>
   {:else if status}<p class="status" role="status">{status}</p>{/if}
@@ -115,6 +115,11 @@
   .bar.to-move {
     background: var(--hover);
     font-weight: 600;
+  }
+  /* Neutral view, silver's bar: the name sits on the right, by silver's
+     home rank, and the clock takes the left. */
+  .bar.mirrored {
+    flex-direction: row-reverse;
   }
   .name {
     min-width: 0;

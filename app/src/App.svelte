@@ -20,6 +20,7 @@
   import { nextTick, turnTimeLeft } from '@howdah/board/clock';
   import { nextPerspective, perspectiveFromPref, prefForPerspective, type Perspective } from '@howdah/board/geometry';
   import { ticksFor } from './lib/clockTicks';
+  import { openingPerspective } from './lib/openingPerspective';
   import { barProps } from './lib/playerBar';
   import { gameInfoParts, gameLink } from './lib/gameInfo';
   import MetaLine from './lib/MetaLine.svelte';
@@ -194,10 +195,10 @@
     const sig = v.players ? `${v.players.gold.name}|${v.players.silver.name}${test}` : '';
     if (sig !== matchSig || (v.players && v.moves.length === 0 && (view?.moves.length ?? 0) > 0)) {
       matchKey++;
-      if (settings.humanAtBottom) {
-        const side = loneHuman(v);
-        if (side) perspective = side === 'silver' ? 'silver' : 'gold';
-      }
+      // A lone human still goes to the bottom when that setting is on.
+      // A match nobody plays at this board opens in the neutral view.
+      const opening = openingPerspective(v.players, settings.humanAtBottom);
+      if (opening) perspective = opening;
     }
     matchSig = sig;
     // A puzzle, as it opens (also in a new window's first view), puts the
