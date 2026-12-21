@@ -67,7 +67,9 @@ export type PieceSpec =
   /** `srcs` is keyed by piece letter (E M H D C R gold, e m h d c r
    * silver), drawn as seen with gold at the bottom. `turnedSrcs`
    * (optional, every letter) are drawn for a turned board, for pieces
-   * that show which way they face (Wedges point at the opponent). */
+   * that show which way they face (Wedges point at the opponent).
+   * Neutral view turns those same gold-at-bottom images a quarter
+   * clockwise, so they face across the board. */
   | { kind: 'image'; srcs: Record<string, string>; turnedSrcs?: Record<string, string>; scale?: number };
 
 /** The colors drawn over a board: they belong to the board theme, which

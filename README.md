@@ -34,7 +34,10 @@ game archive offline. It runs on Windows, Linux and macOS.
   allowance in timed games.
 - Move pieces by dragging them along their route, with arrows on hover,
   or step by step with the mouse. Moves animate, and frozen pieces are
-  marked.
+  marked. `f` turns the board through gold's view, silver's, and a
+  neutral view (gold's home rank on the left, silver's on the right;
+  gold's name stays above the board and silver's below, each by its
+  rank); notation stays the same either way.
 - A move tree with variations, comments and move glyphs. Try a line
   anywhere in a game, and it's kept as a variation.
 - Load and copy game records in the PGN-style Arimaa format. Going

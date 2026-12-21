@@ -173,7 +173,7 @@
           </p>
         </div>
         <div class="preview" aria-label="Preview of the board and pieces in the default setups" role="img">
-          <MiniBoard position={sample} {theme} flipped={false} />
+          <MiniBoard position={sample} {theme} perspective="gold" />
         </div>
       </div>
       <fieldset class="row">

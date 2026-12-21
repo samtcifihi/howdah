@@ -72,7 +72,7 @@
 <aside class="live-board" aria-label="Game {preview.gid}">
   {@render bar('silver')}
   <div class="board">
-    {#if view}<MiniBoard position={view.position} {theme} flipped={false} model={preview.model} />{/if}
+    {#if view}<MiniBoard position={view.position} {theme} perspective="gold" model={preview.model} />{/if}
   </div>
   {@render bar('gold')}
   {#if result}

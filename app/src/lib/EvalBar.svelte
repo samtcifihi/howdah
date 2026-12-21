@@ -1,26 +1,30 @@
 <script lang="ts">
   // The analysis eval as a bar beside the board: gold's share fills from
-  // gold's end, so it follows the board when it's flipped. With no eval
-  // for the shown position yet it shows no fill rather than an even game,
-  // and keeps the hidden fill at the nearest earlier move's eval, so the
-  // first eval grows from there instead of from an end.
+  // gold's end, so it follows the board. With no eval for the shown
+  // position yet it shows no fill rather than an even game, and keeps the
+  // hidden fill at the nearest earlier move's eval, so the first eval
+  // grows from there instead of from an end. Neutral lays the bar across
+  // the bottom, filling from the left where gold's home rank is.
+  import type { Perspective } from '@howdah/board/geometry';
   import { formatEval, goldShare } from './analysis';
   import type { Eval } from './bindings/Eval';
 
   let {
     evaluation,
     earlier = null,
-    flipped,
-  }: { evaluation: Eval | null; earlier?: Eval | null; flipped: boolean } = $props();
+    perspective,
+  }: { evaluation: Eval | null; earlier?: Eval | null; perspective: Perspective } = $props();
 
   const share = $derived(goldShare(evaluation));
   const fill = $derived(evaluation ? share : goldShare(earlier));
   const text = $derived(evaluation ? formatEval(evaluation) : 'no eval yet');
+  const across = $derived(perspective === 'neutral');
 </script>
 
 <div
   class="bar"
-  class:flipped
+  class:flipped={perspective === 'silver'}
+  class:across
   class:unknown={!evaluation}
   role="meter"
   aria-label="Evaluation for gold"
@@ -30,7 +34,11 @@
   aria-valuetext={text}
   title="Evaluation, from gold's side: {text}"
 >
-  <div class="gold" style:height="{fill * 100}%"></div>
+  <div
+    class="gold"
+    style:height={across ? undefined : `${fill * 100}%`}
+    style:width={across ? `${fill * 100}%` : undefined}
+  ></div>
 </div>
 
 <style>
@@ -48,9 +56,19 @@
   .bar.flipped {
     flex-direction: column;
   }
+  .bar.across {
+    width: 100%;
+    height: 14px;
+    flex-direction: row;
+  }
   .gold {
     background: #e8c35a;
-    transition: height 0.4s ease-out;
+    transition:
+      height 0.4s ease-out,
+      width 0.4s ease-out;
+  }
+  .bar.across .gold {
+    height: 100%;
   }
   /* No eval yet: neither side's color, hatched. */
   .bar.unknown {
@@ -67,5 +85,13 @@
     right: 0;
     top: 50%;
     border-top: 1px solid rgba(0, 0, 0, 0.35);
+  }
+  .bar.across:not(.unknown)::after {
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    right: auto;
+    border-top: 0;
+    border-left: 1px solid rgba(0, 0, 0, 0.35);
   }
 </style>

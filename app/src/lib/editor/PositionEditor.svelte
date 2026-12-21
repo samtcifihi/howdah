@@ -17,7 +17,7 @@
   import type { PositionSpec } from '../bindings/PositionSpec';
   import type { Square } from '../bindings/Square';
   import type { SquareChoice } from '../bindings/SquareChoice';
-  import { TRAPS } from '@howdah/board/geometry';
+  import { TRAPS, displayRows, edgeLabels, nextPerspective, type Perspective } from '@howdah/board/geometry';
   import PatternGrid from '../PatternGrid.svelte';
   import PatternMark from '../PatternMark.svelte';
   import { ANY, EMPTY, conflicts, type Conflict } from '../patternGrid';
@@ -34,7 +34,7 @@
     /** Squares allowing several pieces to start with (a search's). */
     initialChoices?: SquareChoice[];
     theme: Theme;
-    flipped: boolean;
+    perspective: Perspective;
     /** Starts free play (analysis) from the position. */
     onAnalyse?: (position: PositionSpec) => Promise<string | null>;
     /** Opens the new-game dialog for the position. */
@@ -49,7 +49,7 @@
     initial,
     initialChoices = [],
     theme,
-    flipped = $bindable(),
+    perspective = $bindable(),
     onAnalyse,
     onPlay,
     onSearch,
@@ -268,12 +268,8 @@
   // The search's grid: rows top first as the board is turned.
   const FILES = 'abcdefgh';
   const ORDER = `RCDHMErcdhme${EMPTY}${ANY}`;
-  const gridRows = $derived(
-    Array.from({ length: 8 }, (_, r) => {
-      const rank = flipped ? r : 7 - r;
-      return Array.from({ length: 8 }, (_, f) => rank * 8 + (flipped ? 7 - f : f));
-    }),
-  );
+  const gridRows = $derived(displayRows(perspective));
+  const labels = $derived(edgeLabels(perspective));
   const pieceWords = (l: string) => {
     if (l === EMPTY) return 'empty';
     if (l === ANY) return 'any piece';
@@ -345,7 +341,7 @@
       >
         <!-- base down whichever side, as in the player bars' captures -->
         <svg viewBox="0 0 100 100" aria-hidden="true"
-          ><PieceGlyph {piece} {theme} flipped={piece.color === 'silver'} /></svg
+          ><PieceGlyph {piece} {theme} perspective={piece.color === 'silver' ? 'silver' : 'gold'} /></svg
         >
         <span class="count" class:over={n < 0} class:none={n === 0}>{n}</span>
       </button>
@@ -354,8 +350,8 @@
 {/snippet}
 
 <main class="editor" aria-label="Position editor">
-  <section class="board-area">
-    {@render palette(flipped ? 'gold' : 'silver')}
+  <section class="board-area" class:neutral={perspective === 'neutral'}>
+    {@render palette(perspective === 'gold' ? 'silver' : 'gold')}
     <div class="board-wrap">
       <div class="board-box" class:placing={tool.kind === 'piece'} class:deleting={tool.kind === 'delete'}>
         {#if onSearch}
@@ -363,8 +359,8 @@
             bind:this={gridRef}
             squares={pattern}
             rows={gridRows}
-            rankLabels={gridRows.map((row) => String(Math.floor(row[0] / 8) + 1))}
-            fileLabels={[...(flipped ? 'hgfedcba' : FILES)]}
+            rankLabels={labels.rows}
+            fileLabels={labels.columns}
             order={ORDER}
             pieceOf={(l) => pieceOf(l)!}
             words={squareWords}
@@ -373,7 +369,7 @@
             tool={gridTool}
             keyLetter={(e) => (e.key.length === 1 && ORDER.includes(e.key) ? e.key : null)}
             fill
-            {flipped}
+            {perspective}
             {theme}
             label="Pieces to find"
             onChange={(next) => {
@@ -387,7 +383,7 @@
             bind:this={boardRef}
             {model}
             {theme}
-            {flipped}
+            {perspective}
             interactive={true}
             pushPending={null}
             lastMove={null}
@@ -428,7 +424,7 @@
         </div>
       {/if}
     </div>
-    {@render palette(flipped ? 'silver' : 'gold')}
+    {@render palette(perspective === 'gold' ? 'gold' : 'silver')}
   </section>
 
   <aside class="panel">
@@ -468,7 +464,9 @@
     <div class="tools-row">
       <button onclick={startingSetup} title="Both sides' default setups">Starting setup</button>
       <button onclick={clear}>Clear board</button>
-      <button onclick={() => (flipped = !flipped)} title="Turn the board around">Flip</button>
+      <button onclick={() => (perspective = nextPerspective(perspective))} title="Turn the board: gold, silver, neutral"
+        >Flip</button
+      >
       <button onclick={mirror} title="Swap the a and h files (the same position, mirrored)">Mirror</button>
       <button
         onclick={swapColors}
@@ -629,7 +627,7 @@
       style:top="{paletteDrag.y}px"
       aria-hidden="true"
     >
-      <PieceGlyph piece={paletteDrag.piece} {theme} {flipped} />
+      <PieceGlyph piece={paletteDrag.piece} {theme} {perspective} />
     </svg>
   {/if}
 </main>
@@ -649,6 +647,17 @@
     padding: 12px 16px;
     min-width: 0;
     min-height: 0;
+  }
+  /* Neutral: gold's tray on the left, silver's on the right, each a column. */
+  .board-area.neutral {
+    flex-direction: row;
+  }
+  .board-area.neutral .board-wrap {
+    width: auto;
+    min-width: 0;
+  }
+  .board-area.neutral .palette {
+    flex-direction: column;
   }
   .board-wrap {
     flex: 1;

@@ -4,7 +4,7 @@
   // piece captured on a trap. Drawn under the pieces. With `pv`, an engine's
   // next move instead, in the engine color and without ghosts.
   import type { LastMoveView, Square } from '../types';
-  import { SQ, squareXY } from '../geometry';
+  import { SQ, squareXY, type Perspective } from '../geometry';
   import { CAPTURED_DEFAULTS, type Theme } from '../theme';
   import { lastMoveTrails } from './lastMove';
   import PieceGlyph from './PieceGlyph.svelte';
@@ -12,15 +12,15 @@
   let {
     lastMove,
     theme,
-    flipped,
+    perspective,
     pv = false,
-  }: { lastMove: LastMoveView; theme: Theme; flipped: boolean; pv?: boolean } = $props();
+  }: { lastMove: LastMoveView; theme: Theme; perspective: Perspective; pv?: boolean } = $props();
 
   const drawn = $derived(lastMoveTrails(lastMove));
   const ghost = $derived({ ...CAPTURED_DEFAULTS, ...theme.ui.captured });
 
   function center(sq: Square) {
-    const p = squareXY(sq, flipped);
+    const p = squareXY(sq, perspective);
     return { x: p.x + SQ / 2, y: p.y + SQ / 2 };
   }
 
@@ -63,9 +63,9 @@
   style:--ghost-grayscale={ghost.grayscale}
 >
   {#each pv ? [] : drawn.captured as c (c.square)}
-    {@const p = squareXY(c.square, flipped)}
+    {@const p = squareXY(c.square, perspective)}
     <g class="ghost" transform="translate({p.x}, {p.y})">
-      <PieceGlyph piece={c.piece} {theme} {flipped} />
+      <PieceGlyph piece={c.piece} {theme} {perspective} />
     </g>
   {/each}
   {#each ordered as t, i (i)}

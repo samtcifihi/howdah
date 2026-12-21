@@ -1,11 +1,13 @@
 <script lang="ts">
-  import { SQ, TRAPS, squareName, squareXY } from '../geometry';
+  import { SQ, TRAPS, edgeLabels, squareName, squareXY, type Perspective } from '../geometry';
   import type { Coordinates } from '../types';
   import type { Theme } from '../theme';
 
-  let { theme, flipped, coordinates }: { theme: Theme; flipped: boolean; coordinates: Coordinates } = $props();
+  let { theme, perspective, coordinates }: { theme: Theme; perspective: Perspective; coordinates: Coordinates } =
+    $props();
 
   const squares = Array.from({ length: 64 }, (_, i) => i);
+  const labels = $derived(edgeLabels(perspective));
 
   /** The file's class for `files`: a b g h, c f, or d e. */
   function fileClass(sq: number): 'outer' | 'trap' | 'center' {
@@ -24,19 +26,34 @@
 </script>
 
 {#if theme.board.kind === 'image' && imageRect}
-  <!-- The classic boards are symmetric, so flipping needs no image change. -->
-  <image
-    href={theme.board.src}
-    x={imageRect.x}
-    y={imageRect.y}
-    width={imageRect.w}
-    height={imageRect.h}
-    preserveAspectRatio="none"
-  />
+  <!-- Classic boards are symmetric under a half turn, so gold and silver
+       need no image change. Neutral is a quarter turn: the traps are
+       painted on the image, so it turns with the squares. -->
+  {#if perspective === 'neutral'}
+    <g transform="rotate(90 400 400)">
+      <image
+        href={theme.board.src}
+        x={imageRect.x}
+        y={imageRect.y}
+        width={imageRect.w}
+        height={imageRect.h}
+        preserveAspectRatio="none"
+      />
+    </g>
+  {:else}
+    <image
+      href={theme.board.src}
+      x={imageRect.x}
+      y={imageRect.y}
+      width={imageRect.w}
+      height={imageRect.h}
+      preserveAspectRatio="none"
+    />
+  {/if}
 {:else if theme.board.kind === 'procedural'}
   {@const b = theme.board}
   {#each squares as sq (sq)}
-    {@const p = squareXY(sq, flipped)}
+    {@const p = squareXY(sq, perspective)}
     {@const overlay = Array.isArray(b.files) ? b.files[sq % 8] : b.files?.[fileClass(sq)]}
     {@const filledTrap = TRAPS.includes(sq) && (b.trapStyle ?? 'fill') === 'fill'}
     <rect
@@ -82,16 +99,16 @@
 {/if}
 
 {#if coordinates === 'all'}
-  {#each [0, 1, 2, 3, 4, 5, 6, 7] as i (i)}
-    <!-- Files along the bottom edge, ranks along the left edge. -->
-    <text class="coord" x={i * SQ + 94} y={794} text-anchor="end" fill={theme.ui.coord}>
-      {'abcdefgh'[flipped ? 7 - i : i]}
-    </text>
-    <text class="coord" x={5} y={i * SQ + 18} fill={theme.ui.coord}>{flipped ? i + 1 : 8 - i}</text>
+  {#each labels.columns as label, i (i)}
+    <!-- The varying coordinate along each edge, letters upright. -->
+    <text class="coord" x={i * SQ + 94} y={794} text-anchor="end" fill={theme.ui.coord}>{label}</text>
+  {/each}
+  {#each labels.rows as label, i (i)}
+    <text class="coord" x={5} y={i * SQ + 18} fill={theme.ui.coord}>{label}</text>
   {/each}
 {:else if coordinates === 'traps'}
   {#each TRAPS as sq (sq)}
-    {@const p = squareXY(sq, flipped)}
+    {@const p = squareXY(sq, perspective)}
     <text class="coord trap" x={p.x + 6} y={p.y + 21} fill={theme.ui.coord}>{squareName(sq)}</text>
   {/each}
 {/if}

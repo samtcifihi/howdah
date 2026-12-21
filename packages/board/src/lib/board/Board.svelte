@@ -4,7 +4,7 @@
   import { SvelteMap } from 'svelte/reactivity';
   import type { Coordinates, HoverInput, LastMoveView, Square, StepTarget } from '../types';
   import { registerBoard } from './registry';
-  import { SQ, squareAt, squareName, squareXY } from '../geometry';
+  import { SQ, squareAt, squareName, squareXY, type Perspective } from '../geometry';
   import { LAST_MOVE_COLORS, PV_MOVE_COLORS, viewBox, type Theme } from '../theme';
   import AnnotationLayer from './AnnotationLayer.svelte';
   import { Annotations, colorFor, type AnnotationColor } from './annotations.svelte';
@@ -19,7 +19,7 @@
   interface Props {
     model: BoardModel;
     theme: Theme;
-    flipped: boolean;
+    perspective: Perspective;
     /** Whether pieces can be dragged right now. */
     interactive: boolean;
     pushPending: Square | null;
@@ -54,7 +54,7 @@
   let {
     model,
     theme,
-    flipped,
+    perspective,
     interactive,
     pushPending,
     lastMove,
@@ -77,7 +77,7 @@
     const ctm = svg.getScreenCTM();
     if (!ctm) return null;
     const p = new DOMPoint(x, y).matrixTransform(ctm.inverse());
-    return squareAt(p.x, p.y, flipped);
+    return squareAt(p.x, p.y, perspective);
   }
 
   const annotations = new Annotations();
@@ -149,16 +149,16 @@
       : null,
   );
   const step = $derived(
-    hoverInput === 'step' && hoverActive && pointer ? stepChoice(pointer, flipped, stepsFrom) : null,
+    hoverInput === 'step' && hoverActive && pointer ? stepChoice(pointer, perspective, stepsFrom) : null,
   );
-  const pointerSquare = $derived(pointer ? squareAt(pointer.x, pointer.y, flipped) : null);
+  const pointerSquare = $derived(pointer ? squareAt(pointer.x, pointer.y, perspective) : null);
   const overStep = $derived(
     (hover?.arrows.some((a) => a.to === pointerSquare) ?? false) || (step != null && step.to != null),
   );
 
   function updatePointer(p: { x: number; y: number } | null) {
     pointer = p;
-    const sq = p ? squareAt(p.x, p.y, flipped) : null;
+    const sq = p ? squareAt(p.x, p.y, perspective) : null;
     if (sq == null) {
       hoverFrom = null;
       return;
@@ -191,8 +191,8 @@
    * centered on the target and pointing away from the piece). */
   const ARROW_POINTS = '-40,-17 -8,0 -40,17';
   function hoverArrowTransform(from: Square, to: Square): string {
-    const a = squareXY(from, flipped);
-    const b = squareXY(to, flipped);
+    const a = squareXY(from, perspective);
+    const b = squareXY(to, perspective);
     const angle = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
     return `translate(${b.x + SQ / 2}, ${b.y + SQ / 2}) rotate(${angle})`;
   }
@@ -207,7 +207,7 @@
 
   function squareFor(e: PointerEvent): Square | null {
     const p = toBoard(e);
-    return squareAt(p.x, p.y, flipped);
+    return squareAt(p.x, p.y, perspective);
   }
 
   async function onpointerdown(e: PointerEvent) {
@@ -242,7 +242,7 @@
     svg.setPointerCapture(e.pointerId);
     const p = toBoard(e);
     drag = { id: piece.id, from: sq, x: p.x, y: p.y, pointerId: e.pointerId };
-    path = new DragPath(sq, p, (q) => squareAt(q.x, q.y, flipped));
+    path = new DragPath(sq, p, (q) => squareAt(q.x, q.y, perspective));
     planned = null;
     route = null;
     const t = await legalTargets(sq);
@@ -341,7 +341,7 @@
         svg,
         busy: () => pendingRequests > 0,
         clientPoint: (sq) => {
-          const p = squareXY(sq, flipped);
+          const p = squareXY(sq, perspective);
           const ctm = svg.getScreenCTM();
           if (!ctm) throw new Error('board not laid out');
           const c = new DOMPoint(p.x + SQ / 2, p.y + SQ / 2).matrixTransform(ctm);
@@ -353,12 +353,12 @@
   }
 
   function center(sq: Square): string {
-    const p = squareXY(sq, flipped);
+    const p = squareXY(sq, perspective);
     return `${p.x + SQ / 2},${p.y + SQ / 2}`;
   }
 
   function translate(sq: Square) {
-    const p = squareXY(sq, flipped);
+    const p = squareXY(sq, perspective);
     return `transform: translate(${p.x}px, ${p.y}px)`;
   }
 </script>
@@ -395,18 +395,18 @@
       <FrozenFilter id={frozenFilter} spec={theme.ui.frozen} />
     </defs>
 
-    <BoardSurface {theme} {flipped} {coordinates} />
+    <BoardSurface {theme} {perspective} {coordinates} />
 
     {#if lastMove && !model.animating}
-      <LastMoveLayer {lastMove} {theme} {flipped} />
+      <LastMoveLayer {lastMove} {theme} {perspective} />
     {/if}
     {#if pvMove && !model.animating}
-      <LastMoveLayer lastMove={pvMove} {theme} {flipped} pv />
+      <LastMoveLayer lastMove={pvMove} {theme} {perspective} pv />
     {/if}
 
     <g class="hints">
       {#each marked as sq (sq)}
-        {@const p = squareXY(sq, flipped)}
+        {@const p = squareXY(sq, perspective)}
         <rect
           class="marked"
           data-marked={squareName(sq)}
@@ -418,11 +418,11 @@
         />
       {/each}
       {#if pushPending != null}
-        {@const p = squareXY(pushPending, flipped)}
+        {@const p = squareXY(pushPending, perspective)}
         <rect class="push" x={p.x + 5} y={p.y + 5} width={SQ - 10} height={SQ - 10} rx="10" />
       {/if}
       {#each targets as t (t.to)}
-        {@const p = squareXY(t.to, flipped)}
+        {@const p = squareXY(t.to, perspective)}
         <circle
           data-target={squareName(t.to)}
           data-steps={t.steps}
@@ -453,7 +453,7 @@
           style={translate(p.square)}
         >
           <g class="glyph" class:fade-out={p.fading === 'out'} class:fade-in={p.fading === 'in'}>
-            <PieceGlyph piece={p.piece} {theme} {flipped} />
+            <PieceGlyph piece={p.piece} {theme} {perspective} />
             {#if p.frozen}
               <!-- A frosted copy over the piece. It fades with the step that
                    freezes or frees the piece and otherwise moves with it. -->
@@ -462,7 +462,7 @@
                 filter="url(#{frozenFilter})"
                 transition:fade={{ duration: model.animating ? model.stepMs : model.fadeMs }}
               >
-                <PieceGlyph piece={p.piece} {theme} {flipped} />
+                <PieceGlyph piece={p.piece} {theme} {perspective} />
               </g>
             {/if}
           </g>
@@ -484,7 +484,7 @@
           {/each}
         {/if}
         {#if step}
-          {@const o = squareXY(step.from, flipped)}
+          {@const o = squareXY(step.from, perspective)}
           <rect class="step-origin" x={o.x + 4} y={o.y + 4} width={SQ - 8} height={SQ - 8} rx="10" />
           {#if step.to != null}
             <polygon
@@ -499,11 +499,11 @@
       </g>
     {/if}
 
-    <AnnotationLayer {annotations} {flipped} />
+    <AnnotationLayer {annotations} {perspective} />
 
     {#if drag && dragged}
       <g class="ghost" transform="translate({drag.x - SQ / 2}, {drag.y - SQ / 2}) scale(1.08)">
-        <PieceGlyph piece={dragged.piece} {theme} {flipped} />
+        <PieceGlyph piece={dragged.piece} {theme} {perspective} />
       </g>
       {#if route && route.squares.length > 1}
         <!-- Steps the drop would take, beside the dragged piece. -->

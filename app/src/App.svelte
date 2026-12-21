@@ -18,6 +18,7 @@
   import Board from '@howdah/board/board/Board.svelte';
   import { type AnimHooks, BoardModel } from '@howdah/board/board/boardModel.svelte';
   import { nextTick, turnTimeLeft } from '@howdah/board/clock';
+  import { nextPerspective, perspectiveFromPref, prefForPerspective, type Perspective } from '@howdah/board/geometry';
   import { ticksFor } from './lib/clockTicks';
   import { barProps } from './lib/playerBar';
   import { gameInfoParts, gameLink } from './lib/gameInfo';
@@ -104,7 +105,7 @@
   const model = new BoardModel();
   let view = $state<SessionView | null>(null);
   const theme = $derived(findTheme(settings.board, settings.pieces));
-  let flipped = $state(pref('flipped') === '1');
+  let perspective = $state<Perspective>(perspectiveFromPref(pref('flipped')));
   let message = $state<string | null>(null);
   /** An engine's move that arrived while the user was looking elsewhere
    * (`3s ed7s …`), until they go back to the live game. */
@@ -195,7 +196,7 @@
       matchKey++;
       if (settings.humanAtBottom) {
         const side = loneHuman(v);
-        if (side) flipped = side === 'silver';
+        if (side) perspective = side === 'silver' ? 'silver' : 'gold';
       }
     }
     matchSig = sig;
@@ -203,7 +204,7 @@
     // solver at the bottom.
     const puzzleSig = v.puzzle ? `${v.puzzle.id}|${v.puzzle.title}|${v.puzzle.question}` : '';
     if (puzzleSig && puzzleSig !== shownPuzzle) {
-      flipped = v.puzzle!.solver === 'silver';
+      perspective = v.puzzle!.solver === 'silver' ? 'silver' : 'gold';
       // The list, for Next puzzle (the backend keeps it once fetched).
       if (v.puzzle!.id && puzzleGroups.length === 0) {
         api
@@ -309,7 +310,7 @@
     return () => clearTimeout(timer);
   });
 
-  $effect(() => savePref('flipped', flipped ? '1' : '0'));
+  $effect(() => savePref('flipped', prefForPerspective(perspective)));
   $effect(() => setAppearance(settings.appearance));
   $effect(() => setChatFontSize(settings.chatFontSize));
   $effect(() => setMuted(!settings.sound || boardSound === 'muted'));
@@ -928,6 +929,11 @@
   const HOVER_ORDER: HoverInput[] = ['off', 'arrows', 'step'];
   const HOVER_NAMES: Record<HoverInput, string> = { off: 'off', arrows: 'arrows', step: 'step mode' };
 
+  function turnBoard() {
+    perspective = nextPerspective(perspective);
+    flash(perspective === 'neutral' ? 'Neutral view' : perspective === 'silver' ? "Silver's view" : "Gold's view");
+  }
+
   const shortcutActions: Record<ShortcutId, (v: SessionView) => void> = {
     back: (v) => goto(v.ply - 1),
     forward: (v) => goto(v.ply + 1),
@@ -958,7 +964,7 @@
       else if (shown.line?.pv.length && !v.turn?.steps.length) addPv(shown.line, 0);
     },
     analysis: () => toggleAnalysis(),
-    flip: () => (flipped = !flipped),
+    flip: () => turnBoard(),
     cycleHover: () => {
       const next = HOVER_ORDER[(HOVER_ORDER.indexOf(settings.hoverInput) + 1) % HOVER_ORDER.length];
       settings.hoverInput = next;
@@ -999,7 +1005,7 @@
   <PositionEditor
     initial={editing}
     {theme}
-    bind:flipped
+    bind:perspective
     onAnalyse={analyseFrom}
     onPlay={(position) => {
       playFrom = position;
@@ -1009,14 +1015,15 @@
   />
 {:else}
   <main>
-    <section class="board-area">
+    <section class="board-area" class:neutral={perspective === 'neutral'}>
       {#if view}
+        {@const top = perspective === 'gold' ? 'silver' : 'gold'}
         <PlayerBar
-          {...barProps(view, flipped ? 'gold' : 'silver')}
+          {...barProps(view, top)}
           {receivedAt}
           {now}
           {theme}
-          away={watch?.away[flipped ? 0 : 1] ?? false}
+          away={watch?.away[top === 'gold' ? 0 : 1] ?? false}
         />
       {/if}
       <div class="board-wrap" class:with-bar={analysisOpen}>
@@ -1025,7 +1032,7 @@
             <EvalBar
               evaluation={barEval(view?.result ?? null, shown.line?.eval ?? null)}
               earlier={view ? earlierEval(view.tree, view.cursor) : null}
-              {flipped}
+              {perspective}
             />
           </div>
         {/if}
@@ -1047,7 +1054,7 @@
           <Board
             {model}
             {theme}
-            {flipped}
+            {perspective}
             {interactive}
             pushPending={view?.turn?.pushPending ?? null}
             lastMove={lastMoveShown}
@@ -1066,14 +1073,16 @@
         </div>
       </div>
       {#if view}
+        {@const bottom = perspective === 'gold' ? 'gold' : 'silver'}
         <div class="bottom-bar">
           <div class="bar-box">
             <PlayerBar
-              {...barProps(view, flipped ? 'silver' : 'gold')}
+              {...barProps(view, bottom)}
               {receivedAt}
               {now}
               {theme}
-              away={watch?.away[flipped ? 1 : 0] ?? false}
+              away={watch?.away[bottom === 'gold' ? 0 : 1] ?? false}
+              mirrored={perspective === 'neutral'}
             />
           </div>
           {#if turnActive}
@@ -1086,9 +1095,9 @@
             />
           {/if}
         </div>
-        {#if analysisOpen}
-          <EvalGraph tree={view.tree} cursor={view.cursor} onGoto={gotoFromGraph} />
-        {/if}
+      {/if}
+      {#if view && analysisOpen}
+        <EvalGraph tree={view.tree} cursor={view.cursor} onGoto={gotoFromGraph} />
       {/if}
       <!-- The game's chat, below the board as in the arimaa.com web client. -->
       {#if view && watch && (watch.side != null || watch.chat.length > 0)}
@@ -1141,7 +1150,13 @@
           <WatchPanel {watch} {view} {run} {receivedAt} {now} onNewGame={newOnlineGame} />
         {/if}
         {#if (hasEngine || view.testGame) && view.players}
-          <EnginePanel players={view.players} resetKey={matchKey} {engines} daemon={view.testGame != null} {flipped} />
+          <EnginePanel
+            players={view.players}
+            resetKey={matchKey}
+            {engines}
+            daemon={view.testGame != null}
+            {perspective}
+          />
         {/if}
         {#if analysisOpen}
           <AnalysisPanel
@@ -1151,7 +1166,7 @@
             stored={shown.stored}
             {engines}
             {theme}
-            {flipped}
+            {perspective}
             sharesCpu={matchRunning}
             {startEngine}
             onEngine={useAnalysisEngine}
@@ -1204,9 +1219,17 @@
         </button>
         <button
           class="icon"
-          aria-label="Flip the board"
-          onclick={() => (flipped = !flipped)}
-          title="Flip the board (f)"
+          aria-label={perspective === 'neutral'
+            ? 'Neutral view'
+            : perspective === 'silver'
+              ? "Silver's view"
+              : "Gold's view"}
+          onclick={turnBoard}
+          title={perspective === 'neutral'
+            ? 'Neutral view (f)'
+            : perspective === 'silver'
+              ? "Silver's view (f)"
+              : "Gold's view (f)"}
         >
           <Icon name="flip" size={16} />
         </button>
@@ -1408,6 +1431,20 @@
   }
   .eval-box {
     height: min(100cqw - 22px, 100cqh);
+  }
+  /* Neutral: the eval bar lies across the bottom of the board, so the
+     board keeps the width it has in gold's view. */
+  .neutral .board-wrap {
+    flex-direction: column;
+  }
+  .neutral .with-bar .board-box {
+    width: min(100cqw, 100cqh - 22px);
+    height: min(100cqw, 100cqh - 22px);
+  }
+  .neutral .eval-box {
+    order: 1;
+    width: min(100cqw, 100cqh - 22px);
+    height: auto;
   }
   [aria-pressed='true'] {
     background: var(--accent);

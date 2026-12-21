@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { SQ, squareAt, squareName } from '../geometry';
 import { DragPath, type Point } from './dragPath';
 
-const locate = (p: Point) => squareAt(p.x, p.y, false);
+const locate = (p: Point) => squareAt(p.x, p.y, 'gold');
 
 /** Center of a named square, unflipped. */
 function at(name: string): Point {

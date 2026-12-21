@@ -681,7 +681,7 @@
                     ><PieceGlyph
                       piece={{ color: p.color, kind: p.piece }}
                       {theme}
-                      flipped={p.color === 'silver'}
+                      perspective={p.color === 'silver' ? 'silver' : 'gold'}
                     /></svg
                   ></button
                 >

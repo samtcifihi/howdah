@@ -116,7 +116,7 @@
         {#each windows as w (w.id)}
           <li>
             <button class="window" class:waiting={w.yourMove} onclick={() => onWindow(w)} aria-label="Show {w.title}">
-              <span class="mini"><MiniBoard position={w.view.position} {theme} flipped={false} /></span>
+              <span class="mini"><MiniBoard position={w.view.position} {theme} perspective="gold" /></span>
               <span class="about">
                 <span class="title">{w.title}</span>
                 {#if w.yourMove}<span><span class="badge">Your move</span></span>{/if}

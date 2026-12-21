@@ -123,7 +123,8 @@
           onclick={(ev) => openLink(ev, p)}
           oncontextmenu={(ev) => openMenu(ev, p.url)}
           onkeydown={(k) => k.stopPropagation()}
-          ><span class="mini"><MiniBoard position={plan.position} {theme} flipped={plan.flipped} /></span
+          ><span class="mini"
+            ><MiniBoard position={plan.position} {theme} perspective={plan.flipped ? 'silver' : 'gold'} /></span
           >{#if plan.knowsSide}<span class="side"
               >{plan.position.sideToMove === 'gold' ? 'Gold' : 'Silver'} to move</span
             >{/if}</button
@@ -138,7 +139,7 @@
         ><title>{p.color} {p.piece}</title><PieceGlyph
           piece={{ color: p.color, kind: p.piece }}
           {theme}
-          flipped={p.color === 'silver'}
+          perspective={p.color === 'silver' ? 'silver' : 'gold'}
         /></svg
       >{/if}{/each}{/snippet}
 

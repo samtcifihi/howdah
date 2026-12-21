@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { SQ, squareXY } from '../geometry';
+  import { SQ, squareXY, type Perspective } from '../geometry';
   import type { Annotations, AnnotationColor, Arrow } from './annotations.svelte';
 
-  let { annotations, flipped }: { annotations: Annotations; flipped: boolean } = $props();
+  let { annotations, perspective }: { annotations: Annotations; perspective: Perspective } = $props();
 
   const colorVar: Record<AnnotationColor, string> = {
     primary: 'var(--arrow)',
@@ -11,7 +11,7 @@
   };
 
   function center(sq: number) {
-    const p = squareXY(sq, flipped);
+    const p = squareXY(sq, perspective);
     return { x: p.x + SQ / 2, y: p.y + SQ / 2 };
   }
 
@@ -44,7 +44,7 @@
 
 <g class="annotations">
   {#each annotations.highlights as h (h.square)}
-    {@const p = squareXY(h.square, flipped)}
+    {@const p = squareXY(h.square, perspective)}
     <rect
       x={p.x + 4}
       y={p.y + 4}

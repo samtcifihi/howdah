@@ -66,7 +66,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     keys: [' '],
     label: "Make the thinking engine move now; otherwise add analysis's best turn",
   },
-  { id: 'flip', group: 'Board', keys: ['f'], label: 'Flip the board' },
+  { id: 'flip', group: 'Board', keys: ['f'], label: 'Turn the board: gold, silver, neutral' },
   { id: 'cycleHover', group: 'Board', keys: ['s'], label: 'Hover input: off, arrows, step mode' },
   {
     id: 'editPosition',

@@ -35,6 +35,7 @@
   import PositionEditor from './editor/PositionEditor.svelte';
   import { EditorBoard } from './editor/editorBoard';
   import MiniBoard from '@howdah/board/board/MiniBoard.svelte';
+  import type { Perspective } from '@howdah/board/geometry';
   import { findTheme } from '@howdah/board/theme';
   import { settings } from './settings.svelte';
   import type { PositionSpec } from './bindings/PositionSpec';
@@ -155,7 +156,7 @@
   // The position filter, set in the position editor shown over the panel.
   const theme = $derived(findTheme(settings.board, settings.pieces));
   let editing = $state<{ spec: PositionSpec; choices: SquareChoice[] } | null>(null);
-  let editorFlipped = $state(false);
+  let editorPerspective = $state<Perspective>('gold');
   async function editPosition() {
     editing = form.position
       ? {
@@ -372,7 +373,7 @@
       initial={editing.spec}
       initialChoices={editing.choices}
       {theme}
-      bind:flipped={editorFlipped}
+      bind:perspective={editorPerspective}
       onSearch={searchPosition}
       onClose={() => (editing = null)}
     />
@@ -589,7 +590,7 @@
   <div class="position-filter" role="group" aria-label="Position the list is narrowed to">
     {#if positionPreview}
       <span class="mini" title={form.positionMatch === 'pieces' ? 'These pieces on these squares' : 'This position'}
-        ><MiniBoard position={positionPreview} {theme} flipped={false} /></span
+        ><MiniBoard position={positionPreview} {theme} perspective="gold" /></span
       >
       {#if form.positionMatch === 'pieces' && form.positionChoices?.length}
         <span class="muted" title="Squares that may hold any of these (a piece, nothing, or any piece)"

@@ -825,7 +825,7 @@
                 aria-label="Show {w.title}"
               >
                 <span class="mini">
-                  <MiniBoard position={w.view.position} {theme} flipped={false} />
+                  <MiniBoard position={w.view.position} {theme} perspective="gold" />
                   {#if w.yourMove}<span class="move-dot" aria-hidden="true"></span>{/if}
                 </span>
                 {#if !collapsed}

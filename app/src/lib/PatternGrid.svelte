@@ -15,7 +15,7 @@
   // and are drawn by `PatternMark`.
   import PieceGlyph from '@howdah/board/board/PieceGlyph.svelte';
   import BoardSurface from '@howdah/board/board/BoardSurface.svelte';
-  import { SQ, squareXY } from '@howdah/board/geometry';
+  import { SQ, squareXY, type Perspective } from '@howdah/board/geometry';
   import type { Theme } from '@howdah/board/theme';
   import type { Piece } from './bindings/Piece';
   import PatternMark from './PatternMark.svelte';
@@ -47,7 +47,7 @@
     keyLetter: (e: KeyboardEvent) => string | null;
     /** Fills the width it's given (else squares of `--pattern-sq`). */
     fill?: boolean;
-    flipped?: boolean;
+    perspective?: Perspective;
     theme: Theme;
     label: string;
     onChange: (squares: string[]) => void;
@@ -67,7 +67,7 @@
     tool,
     keyLetter,
     fill = false,
-    flipped = false,
+    perspective = 'gold',
     theme,
     label,
     onChange,
@@ -80,7 +80,7 @@
 
   /** The board's part under the squares, in board units. */
   const crop = $derived.by(() => {
-    const at = rows.flat().map((i) => squareXY(boardSquare(i), flipped));
+    const at = rows.flat().map((i) => squareXY(boardSquare(i), perspective));
     const x = Math.min(...at.map((p) => p.x));
     const y = Math.min(...at.map((p) => p.y));
     return `${x} ${y} ${Math.max(...at.map((p) => p.x)) + SQ - x} ${Math.max(...at.map((p) => p.y)) + SQ - y}`;
@@ -206,7 +206,7 @@
   aria-label={label}
 >
   <svg class="surface" viewBox={crop} preserveAspectRatio="none" aria-hidden="true">
-    <BoardSurface {theme} {flipped} coordinates="none" />
+    <BoardSurface {theme} {perspective} coordinates="none" />
   </svg>
   {#each rows as row, r (r)}
     <div class="row" role="row">
@@ -238,7 +238,7 @@
                   {#if isMark(s[k])}
                     <PatternMark letter={s[k]} />
                   {:else}
-                    <PieceGlyph piece={pieceOf(s[k])} {theme} {flipped} />
+                    <PieceGlyph piece={pieceOf(s[k])} {theme} {perspective} />
                   {/if}
                 </g>
               {/each}
@@ -258,7 +258,7 @@
     {#if isMark(drag.letter)}
       <PatternMark letter={drag.letter} />
     {:else}
-      <PieceGlyph piece={pieceOf(drag.letter)} {theme} {flipped} />
+      <PieceGlyph piece={pieceOf(drag.letter)} {theme} {perspective} />
     {/if}
   </svg>
 {/if}

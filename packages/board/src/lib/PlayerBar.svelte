@@ -30,6 +30,9 @@
     theme: Theme;
     /** The player has left the table (a server's game). */
     away?: boolean;
+    /** Neutral view, silver's bar: the clock goes to the left and the
+     * name to the right, by silver's home rank. */
+    mirrored?: boolean;
   }
   let {
     side,
@@ -45,6 +48,7 @@
     now,
     theme,
     away = false,
+    mirrored = false,
   }: Props = $props();
 
   // The opponent's pieces this side has taken off the board (captures
@@ -117,14 +121,18 @@
       <!-- base down whichever side: a silver piece drawn as on a
            turned board, where its home row is at the bottom -->
       <svg viewBox="0 0 {SQ} {SQ}" aria-hidden="true">
-        <PieceGlyph piece={{ color: opponent, kind: g.kind }} {theme} flipped={opponent === 'silver'} />
+        <PieceGlyph
+          piece={{ color: opponent, kind: g.kind }}
+          {theme}
+          perspective={opponent === 'silver' ? 'silver' : 'gold'}
+        />
       </svg>
       {#if g.n > 1}<span class="count">×{g.n}</span>{/if}
     </span>
   {/each}
 {/snippet}
 
-<div class="bar" class:active={toMove}>
+<div class="bar" class:active={toMove} class:mirrored>
   <span class="dot {side}"></span>
   <span class="name" title={name}>
     {name}
@@ -177,6 +185,12 @@
   }
   .bar.active {
     background: var(--hover);
+  }
+  /* Neutral view, silver only: the name sits by silver's home rank, on
+     the right, and the clock takes the left. A row turned around, so the
+     dot stays on the outside, nearest that rank. */
+  .bar.mirrored {
+    flex-direction: row-reverse;
   }
   .dot {
     width: 12px;

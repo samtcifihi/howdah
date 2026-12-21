@@ -2,7 +2,7 @@
 // (after 4steps). This is the pure part: which square the pointer leans
 // toward, and which step step mode offers.
 import type { Square } from '../types';
-import { SQ, squareAt, squareXY } from '../geometry';
+import { SQ, squareAt, squareXY, type Perspective } from '../geometry';
 
 /** A legal single step to `to`; `enemy` when it pushes or pulls an enemy piece. */
 export interface StepArrow {
@@ -12,15 +12,15 @@ export interface StepArrow {
 
 /** The neighbour of the square under `p` (board units) across the nearest
  * edge, or null at the exact center or off the board. */
-export function nearestNeighbour(p: { x: number; y: number }, flipped: boolean): Square | null {
-  const sq = squareAt(p.x, p.y, flipped);
+export function nearestNeighbour(p: { x: number; y: number }, perspective: Perspective): Square | null {
+  const sq = squareAt(p.x, p.y, perspective);
   if (sq == null) return null;
-  const c = squareXY(sq, flipped);
+  const c = squareXY(sq, perspective);
   const dx = p.x - (c.x + SQ / 2);
   const dy = p.y - (c.y + SQ / 2);
   if (dx === 0 && dy === 0) return null;
   const [nx, ny] = Math.abs(dx) > Math.abs(dy) ? [Math.sign(dx) * SQ, 0] : [0, Math.sign(dy) * SQ];
-  return squareAt(c.x + SQ / 2 + nx, c.y + SQ / 2 + ny, flipped);
+  return squareAt(c.x + SQ / 2 + nx, c.y + SQ / 2 + ny, perspective);
 }
 
 export interface StepChoice {
@@ -39,11 +39,11 @@ export interface StepChoice {
  */
 export function stepChoice(
   p: { x: number; y: number },
-  flipped: boolean,
+  perspective: Perspective,
   steps: (sq: Square) => StepArrow[] | undefined,
 ): StepChoice | null {
-  const sq = squareAt(p.x, p.y, flipped);
-  const near = nearestNeighbour(p, flipped);
+  const sq = squareAt(p.x, p.y, perspective);
+  const near = nearestNeighbour(p, perspective);
   if (sq == null) return null;
   const own = steps(sq);
   if (own === undefined) return null;

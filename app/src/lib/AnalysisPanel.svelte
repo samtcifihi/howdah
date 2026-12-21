@@ -31,6 +31,7 @@
   import MiniBoard from '@howdah/board/board/MiniBoard.svelte';
   import { on } from './events';
   import GameOptionsDialog from './GameOptionsDialog.svelte';
+  import type { Perspective } from '@howdah/board/geometry';
   import type { Theme } from '@howdah/board/theme';
 
   interface Props {
@@ -42,7 +43,7 @@
     stored: boolean;
     engines: EngineSpec[];
     theme: Theme;
-    flipped: boolean;
+    perspective: Perspective;
     /** Match engines are thinking too, on the same CPU. */
     sharesCpu: boolean;
     /** The installed engine Start runs for the shown source; null when its
@@ -69,7 +70,7 @@
     stored,
     engines,
     theme,
-    flipped,
+    perspective,
     sharesCpu,
     startEngine,
     onEngine,
@@ -322,7 +323,7 @@
   {/if}
   {#if hovered?.position}
     <div class="preview" style:top="{hovered.top}px" aria-hidden="true">
-      <MiniBoard position={hovered.position} {theme} {flipped} />
+      <MiniBoard position={hovered.position} {theme} {perspective} />
       <div class="caption">after {hovered.line.pv[hovered.index]?.label}</div>
     </div>
   {/if}

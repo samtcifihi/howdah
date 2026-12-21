@@ -264,7 +264,8 @@ pub enum Score {
   stored line it says so ("stored, depth 14").
 - **Eval bar** beside the board, on the side away from the move list:
   gold's share fills from gold's end, so it follows the board when it's
-  flipped. Centi-rabbits map through a logistic, `1 / (1 + e^(-cr/k))`,
+  flipped. In neutral view it lies across the bottom of the board, and
+  gold's share fills from the left. Centi-rabbits map through a logistic, `1 / (1 + e^(-cr/k))`,
   with `k` to be tuned (300 puts a rabbit up at about 58%). A win fills it
   and shows `W`/`L` in place of the number. Until the shown position has
   an eval (no stored line, and the search hasn't reported yet, as when a
