@@ -1,6 +1,6 @@
 # Countdown voices
 
-A voice counting the seconds from ten down to zero, one file per number
+A voice counting the seconds from sixty down to zero, one file per number
 (`name-language-ai-N.mp3`). Generated with [ElevenLabs](https://elevenlabs.io)
 Eleven v4 and released under CC0 1.0 (public domain dedication):
 

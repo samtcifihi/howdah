@@ -2,7 +2,13 @@
 // a missing or unreadable store just means the defaults. Settings that
 // matter to the backend (engines) live in the app config dir instead.
 import { STEP_MS } from '@howdah/board/board/boardModel.svelte';
-import { DEFAULT_COUNTDOWN_VOICE, findVoicepack } from '@howdah/board/countdown';
+import {
+  DEFAULT_COUNTDOWN_FROM,
+  DEFAULT_COUNTDOWN_VOICE,
+  COUNTDOWN_MAX,
+  COUNTDOWN_MIN_FROM,
+  findVoicepack,
+} from '@howdah/board/countdown';
 import { findBoardTheme, findPieceSet, splitThemeId } from '@howdah/board/theme';
 import type { Coordinates, HoverInput } from '@howdah/board/types';
 import type { AnalysisMode } from './bindings/AnalysisMode';
@@ -23,6 +29,10 @@ export const MAX_STEP_MS = 600;
 
 /** The furthest ahead of a mark the countdown word may end, in ms. */
 export const MAX_COUNTDOWN_OFFSET_MS = 600;
+
+/** The countdown's starting second: the setting's range, in steps of 5. */
+export const MIN_COUNTDOWN_FROM = COUNTDOWN_MIN_FROM;
+export const MAX_COUNTDOWN_FROM = COUNTDOWN_MAX;
 
 /** The sizes the chat text can be, in px. */
 export const MIN_CHAT_FONT = 11;
@@ -49,6 +59,8 @@ export interface SettingsData {
   audioCountdown: boolean;
   /** Its loudness, 0 to 100. The Volume setting does not change it. */
   audioCountdownVolume: number;
+  /** The second the voice starts at, then counting down to zero. */
+  audioCountdownFrom: number;
   /** Which voice (`countdown.ts`). */
   audioCountdownVoice: string;
   /** How long before a second the word finishes, in ms. */
@@ -111,6 +123,7 @@ export const DEFAULTS: SettingsData = {
   spectatorTicks: false,
   audioCountdown: false,
   audioCountdownVolume: 100,
+  audioCountdownFrom: DEFAULT_COUNTDOWN_FROM,
   audioCountdownVoice: DEFAULT_COUNTDOWN_VOICE,
   audioCountdownOffsetMs: 250,
   chatRoomSound: true,
@@ -177,6 +190,10 @@ export function parse(stored: string | null, legacy: { theme: string | null; mut
   if (typeof raw.audioCountdown === 'boolean') s.audioCountdown = raw.audioCountdown;
   if (typeof raw.audioCountdownVolume === 'number' && Number.isFinite(raw.audioCountdownVolume)) {
     s.audioCountdownVolume = Math.round(Math.min(100, Math.max(0, raw.audioCountdownVolume)));
+  }
+  if (typeof raw.audioCountdownFrom === 'number' && Number.isFinite(raw.audioCountdownFrom)) {
+    const clamped = Math.min(MAX_COUNTDOWN_FROM, Math.max(MIN_COUNTDOWN_FROM, raw.audioCountdownFrom));
+    s.audioCountdownFrom = Math.round(clamped / 5) * 5;
   }
   if (typeof raw.audioCountdownVoice === 'string') s.audioCountdownVoice = findVoicepack(raw.audioCountdownVoice).id;
   if (typeof raw.audioCountdownOffsetMs === 'number' && Number.isFinite(raw.audioCountdownOffsetMs)) {
@@ -287,6 +304,12 @@ class Settings {
   }
   set audioCountdownVolume(v: number) {
     this.update({ audioCountdownVolume: v });
+  }
+  get audioCountdownFrom() {
+    return this.#data.audioCountdownFrom;
+  }
+  set audioCountdownFrom(v: number) {
+    this.update({ audioCountdownFrom: v });
   }
   get audioCountdownVoice() {
     return this.#data.audioCountdownVoice;

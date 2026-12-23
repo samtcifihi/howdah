@@ -145,6 +145,22 @@ describe('syncCountdown', () => {
     });
     expect(down.plan).toMatchObject({ stop: true, startNow: 7 });
   });
+
+  it('counts from the starting second, not from sixty', () => {
+    const durationsMs = Array.from({ length: 61 }, () => 400);
+    const at = syncCountdown({
+      timeLeft: 25_000,
+      durationsMs,
+      offsetMs: offset,
+      settled: new Set(),
+      playing: null,
+      prevLeft: null,
+      from: 20,
+    });
+    expect(at.plan.upcoming[0].n).toBe(20);
+    expect(at.plan.upcoming.at(-1)?.n).toBe(0);
+    expect(at.plan.upcoming.some((u) => u.n > 20)).toBe(false);
+  });
 });
 
 describe('CountdownClock', () => {
@@ -233,6 +249,66 @@ describe('CountdownClock', () => {
     });
     expect(ended).toEqual({ stop: true, startNow: null, upcoming: [] });
   });
+
+  it('lets the word finish when the starting second changes, then uses the new one', () => {
+    const clock = new CountdownClock();
+    const durationsMs = Array.from({ length: 61 }, () => 400);
+    const begin = countdownStartLeft(15, 400, offset);
+    const started = clock.update({
+      now: 0,
+      key: 'play|2|gold',
+      timeLeft: begin,
+      durationsMs,
+      offsetMs: offset,
+      enabled: true,
+      timeout: false,
+      from: 20,
+    });
+    expect(started?.startNow).toBe(15);
+    const changed = clock.update({
+      now: 100,
+      key: 'play|2|gold',
+      timeLeft: begin - 100,
+      durationsMs,
+      offsetMs: offset,
+      enabled: true,
+      timeout: false,
+      from: 10,
+    });
+    expect(changed?.stop).toBe(false);
+    expect(changed?.startNow).toBeNull();
+    expect(changed?.upcoming.every((u) => u.n <= 10)).toBe(true);
+    expect(changed?.upcoming.some((u) => u.n === 10)).toBe(true);
+  });
+
+  it('does not play a second already passed when the starting second is raised', () => {
+    const clock = new CountdownClock();
+    const durationsMs = Array.from({ length: 61 }, () => 400);
+    clock.update({
+      now: 0,
+      key: 'play|2|gold',
+      timeLeft: 12_000,
+      durationsMs,
+      offsetMs: offset,
+      enabled: true,
+      timeout: false,
+      from: 10,
+    });
+    const raised = clock.update({
+      now: 50,
+      key: 'play|2|gold',
+      timeLeft: 11_950,
+      durationsMs,
+      offsetMs: offset,
+      enabled: true,
+      timeout: false,
+      from: 30,
+    });
+    expect(raised?.startNow).toBeNull();
+    expect(raised?.stop).toBe(false);
+    expect(raised?.upcoming.every((u) => u.n <= 11)).toBe(true);
+    expect(raised?.upcoming.some((u) => u.n >= 12)).toBe(false);
+  });
 });
 
 describe('voicepacks', () => {
@@ -260,8 +336,8 @@ describe('voicepacks', () => {
 
   it('records each clip at the length it is heard', () => {
     for (const voice of VOICEPACKS) {
-      expect(voice.durationsMs).toHaveLength(11);
-      for (let n = 0; n <= 10; n++) {
+      expect(voice.durationsMs).toHaveLength(61);
+      for (let n = 0; n <= 60; n++) {
         const gap = mp3Gapless(clipBytes(voice.id, n));
         expect(gap, voice.id + n).not.toBeNull();
         expect(Math.round((gap!.length / gap!.sampleRate) * 1000)).toBe(voice.durationsMs[n]);

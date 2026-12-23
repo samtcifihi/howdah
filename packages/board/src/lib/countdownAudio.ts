@@ -5,7 +5,7 @@
 // A sample of a voice (the settings button) is the same clips, from ten
 // down to zero, and is kept apart from a game's countdown.
 import type { CountdownPlan } from './countdown';
-import { COUNTDOWN_NUMBERS, previewCues } from './countdown';
+import { previewCues } from './countdown';
 import { decodedClip, prepareClip, sharedAudio } from './sound';
 
 const files = import.meta.glob<string>('../sounds/countdown/*.mp3', {
@@ -212,7 +212,7 @@ export function playCountdownPreview(voiceId: string, onDone: () => void) {
     onDone();
   };
 
-  const prepares = COUNTDOWN_NUMBERS.map((n) => {
+  const prepares = previewCues().map(({ n }) => {
     const url = countdownClipUrl(voiceId, n);
     if (!url) return Promise.resolve(null);
     const ready = decodedClip(url);

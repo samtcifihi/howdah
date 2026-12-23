@@ -30,6 +30,7 @@ describe('settings parse', () => {
         spectatorTicks: true,
         audioCountdown: true,
         audioCountdownVolume: 40,
+        audioCountdownFrom: 25,
         audioCountdownVoice: 'akane-japanese-ai',
         audioCountdownOffsetMs: 120,
         chatRoomSound: false,
@@ -65,6 +66,7 @@ describe('settings parse', () => {
       spectatorTicks: true,
       audioCountdown: true,
       audioCountdownVolume: 40,
+      audioCountdownFrom: 25,
       audioCountdownVoice: 'akane-japanese-ai',
       audioCountdownOffsetMs: 120,
       chatRoomSound: false,
@@ -108,6 +110,10 @@ describe('settings parse', () => {
       ),
     ).toMatchObject({ audioCountdownOffsetMs: 600, audioCountdownVolume: 0, audioCountdownVoice: 'luna-english-ai' });
     expect(parse(JSON.stringify({ audioCountdownOffsetMs: 255 }), none).audioCountdownOffsetMs).toBe(260);
+    expect(parse(JSON.stringify({ audioCountdownFrom: 61 }), none).audioCountdownFrom).toBe(60);
+    expect(parse(JSON.stringify({ audioCountdownFrom: 4 }), none).audioCountdownFrom).toBe(5);
+    expect(parse(JSON.stringify({ audioCountdownFrom: 22 }), none).audioCountdownFrom).toBe(20);
+    expect(parse(JSON.stringify({ audioCountdownFrom: 8 }), none).audioCountdownFrom).toBe(10);
   });
 
   it('reads the keys older versions used', () => {

@@ -1,4 +1,5 @@
-// A voice counting down the last seconds of the user's own turn.
+// A voice counting down the last seconds of the user's own turn, from a
+// chosen starting second (ten by default, at most sixty) down to zero.
 //
 // Clip `n` (the word for that many seconds) is timed so it ends `offset`
 // milliseconds before the clock shows `n`. With `l` the clip's length, it
@@ -13,9 +14,17 @@
 // number's start is crossed, in which case that word replaces it at once.
 // The same number starting again does not: the word already playing
 // finishes, and the new one is dropped.
+//
+// Changing the starting second does not cut off a word already playing.
+// That word finishes, and only then does the new second decide which
+// later words still play.
 
-/** The seconds that have a clip, ten down to zero. */
-export const COUNTDOWN_NUMBERS: readonly number[] = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0];
+/** Highest second a voice has a clip for. */
+export const COUNTDOWN_MAX = 60;
+/** The earliest starting second the setting offers. */
+export const COUNTDOWN_MIN_FROM = 5;
+/** Where the countdown begins when the setting hasn't been changed. */
+export const DEFAULT_COUNTDOWN_FROM = 10;
 
 /** One voice. `durationsMs[n]` is how long the clip for `n` plays. */
 export interface Voicepack {
@@ -24,7 +33,7 @@ export interface Voicepack {
   /** The name in the settings menu. */
   name: string;
   language: string;
-  /** Heard length of each clip, index is the number spoken. */
+  /** Heard length of each clip, index is the number spoken, zero through sixty. */
   durationsMs: readonly number[];
 }
 
@@ -35,13 +44,21 @@ export const VOICEPACKS: readonly Voicepack[] = [
     id: 'luna-english-ai',
     name: 'Luna (English, AI)',
     language: 'English',
-    durationsMs: [623, 550, 589, 600, 650, 738, 783, 759, 633, 710, 577],
+    durationsMs: [
+      630, 503, 490, 567, 550, 630, 703, 637, 510, 580, 500, 620, 623, 740, 747, 750, 820, 873, 663, 763, 587, 783, 780,
+      780, 767, 850, 893, 836, 827, 820, 530, 800, 803, 797, 760, 823, 870, 787, 887, 807, 530, 777, 797, 793, 773, 840,
+      899, 863, 867, 797, 643, 847, 833, 847, 823, 887, 899, 867, 893, 853, 707,
+    ],
   },
   {
     id: 'akane-japanese-ai',
     name: 'Akane (Japanese, AI)',
     language: 'Japanese',
-    durationsMs: [339, 450, 402, 473, 393, 286, 456, 465, 508, 433, 461],
+    durationsMs: [
+      297, 377, 360, 413, 340, 237, 366, 407, 440, 353, 347, 630, 503, 580, 587, 510, 617, 583, 630, 633, 463, 720, 600,
+      710, 687, 620, 740, 697, 747, 743, 603, 836, 727, 820, 793, 753, 850, 810, 877, 867, 513, 807, 697, 760, 760, 683,
+      807, 783, 836, 830, 463, 773, 657, 747, 713, 677, 783, 743, 803, 780, 663,
+    ],
   },
 ];
 
@@ -60,9 +77,22 @@ export function countdownStartLeft(n: number, lengthMs: number, offsetMs: number
 /** How far apart the words of a voice sample start. */
 export const PREVIEW_STEP_MS = 1000;
 
+/** The sample button: ten down to zero, whatever second the countdown itself starts at. */
+const PREVIEW_FROM = 10;
+
 /** A sample of a voice: ten down to zero, each word a second after the last. */
 export function previewCues(stepMs = PREVIEW_STEP_MS): { n: number; delayMs: number }[] {
-  return COUNTDOWN_NUMBERS.map((n, i) => ({ n, delayMs: i * stepMs }));
+  const cues: { n: number; delayMs: number }[] = [];
+  for (let n = PREVIEW_FROM; n >= 0; n--) cues.push({ n, delayMs: (PREVIEW_FROM - n) * stepMs });
+  return cues;
+}
+
+/** The seconds to speak, `from` down to zero. */
+function countdownNumbers(from: number): number[] {
+  const top = Math.min(COUNTDOWN_MAX, Math.max(0, Math.floor(from)));
+  const numbers: number[] = [];
+  for (let n = top; n >= 0; n--) numbers.push(n);
+  return numbers;
 }
 
 /** What to do with the audio after a sample of the clock. */
@@ -95,16 +125,30 @@ export function syncCountdown(args: {
   settled: ReadonlySet<number>;
   playing: number | null;
   prevLeft: number | null;
+  /** Speak this second and the ones below it. Defaults to ten. */
+  from?: number;
+  /** The starting second just changed: the word already playing finishes first. */
+  holdPlaying?: boolean;
 }): CountdownSync {
   const settled = new Set(args.settled);
   let playing = args.playing;
   let stop = false;
   let startNow: number | null = null;
-  const start = (n: number) => countdownStartLeft(n, args.durationsMs[n], args.offsetMs);
+  const numbers = countdownNumbers(args.from ?? DEFAULT_COUNTDOWN_FROM);
+  const start = (n: number) => countdownStartLeft(n, args.durationsMs[n] ?? 0, args.offsetMs);
+  // The word sounding now is left to finish. Anything that would have to
+  // start before it ends is missed, so it isn't played late afterwards.
+  const hold = args.holdPlaying === true && playing != null && args.timeLeft > playing * 1000 + args.offsetMs;
 
-  if (args.prevLeft == null) {
+  if (hold && playing != null) {
+    const endLeft = playing * 1000 + args.offsetMs;
+    for (const n of numbers) {
+      if (n === playing || settled.has(n)) continue;
+      if (start(n) >= endLeft) settled.add(n);
+    }
+  } else if (args.prevLeft == null) {
     const due: number[] = [];
-    for (const n of COUNTDOWN_NUMBERS) {
+    for (const n of numbers) {
       const delay = args.timeLeft - start(n);
       if (delay < 0) settled.add(n);
       else if (delay === 0) due.push(n);
@@ -120,7 +164,7 @@ export function syncCountdown(args: {
     }
   } else {
     const crossed: number[] = [];
-    for (const n of COUNTDOWN_NUMBERS) {
+    for (const n of numbers) {
       if (settled.has(n)) continue;
       const at = start(n);
       if (args.prevLeft > at && args.timeLeft <= at) crossed.push(n);
@@ -138,7 +182,7 @@ export function syncCountdown(args: {
   }
 
   const upcoming: { n: number; delayMs: number }[] = [];
-  for (const n of COUNTDOWN_NUMBERS) {
+  for (const n of numbers) {
     if (settled.has(n)) continue;
     const delayMs = args.timeLeft - start(n);
     if (delayMs > 0) upcoming.push({ n, delayMs });
@@ -165,6 +209,8 @@ export class CountdownClock {
   #live = false;
   /** Words whose clips weren't decoded when they came due. */
   #redo = new Set<number>();
+  /** The starting second this turn was last sampled with. */
+  #from: number | null = null;
 
   /** The move was sent: the word stops at once and nothing else plays
    * until this turn is over, or `release` if the move was refused. */
@@ -196,6 +242,8 @@ export class CountdownClock {
     durationsMs: readonly number[];
     offsetMs: number;
     enabled: boolean;
+    /** Speak this second and below. Omitted means the default, ten. */
+    from?: number;
     /** Time ran out. The word playing (zero, if it came due) is left to finish. */
     timeout: boolean;
   }): CountdownPlan | null {
@@ -205,6 +253,23 @@ export class CountdownClock {
       return stop ? STOP : null;
     }
     const timeLeft = sample.timeLeft != null && Number.isFinite(sample.timeLeft) ? sample.timeLeft : null;
+    const from = sample.from ?? DEFAULT_COUNTDOWN_FROM;
+    const sync = (
+      prevLeft: number | null,
+      playing: number | null,
+      settled: ReadonlySet<number>,
+      holdPlaying: boolean,
+    ) =>
+      syncCountdown({
+        timeLeft: timeLeft ?? 0,
+        durationsMs: sample.durationsMs,
+        offsetMs: sample.offsetMs,
+        settled,
+        playing,
+        prevLeft,
+        from,
+        holdPlaying,
+      });
 
     if (sample.key !== this.#key) {
       if (sample.key == null) {
@@ -212,15 +277,8 @@ export class CountdownClock {
         const live = this.#live;
         if (sample.timeout && !held && live && timeLeft != null) {
           this.#advanceSchedule(sample.now);
-          const synced = syncCountdown({
-            timeLeft,
-            durationsMs: sample.durationsMs,
-            offsetMs: sample.offsetMs,
-            settled: this.#settled,
-            playing: this.#playing,
-            prevLeft: this.#prevLeft,
-          });
-          const syncedRedo = this.#applyRedo(synced, timeLeft, sample.durationsMs, sample.offsetMs);
+          const synced = sync(this.#prevLeft, this.#playing, this.#settled, false);
+          const syncedRedo = this.#applyRedo(synced, timeLeft, sample.durationsMs, sample.offsetMs, from);
           this.#take(syncedRedo, timeLeft, sample.now);
           this.#key = null;
           this.#live = false;
@@ -239,33 +297,32 @@ export class CountdownClock {
       this.#prevLeft = null;
       this.#upcoming = [];
       this.#redo.clear();
+      this.#from = from;
       this.#key = sample.key;
       this.#live = true;
-      const synced = syncCountdown({
-        timeLeft: timeLeft ?? 0,
-        durationsMs: sample.durationsMs,
-        offsetMs: sample.offsetMs,
-        settled: this.#settled,
-        playing: null,
-        prevLeft: null,
-      });
+      const synced = sync(null, null, this.#settled, false);
       if (timeLeft == null) return stopLeftover ? STOP : null;
-      const syncedRedo = this.#applyRedo(synced, timeLeft, sample.durationsMs, sample.offsetMs);
+      const syncedRedo = this.#applyRedo(synced, timeLeft, sample.durationsMs, sample.offsetMs, from);
       this.#take(syncedRedo, timeLeft, sample.now);
       return { ...syncedRedo.plan, stop: syncedRedo.plan.stop || stopLeftover };
     }
 
     if (this.#held || sample.key == null || timeLeft == null) return null;
     this.#advanceSchedule(sample.now);
-    const synced = syncCountdown({
-      timeLeft,
-      durationsMs: sample.durationsMs,
-      offsetMs: sample.offsetMs,
-      settled: this.#settled,
-      playing: this.#playing,
-      prevLeft: this.#prevLeft,
-    });
-    const syncedRedo = this.#applyRedo(synced, timeLeft, sample.durationsMs, sample.offsetMs);
+    // The starting second moved. A word already sounding finishes; the new
+    // second decides what comes after it. Seconds the new value adds, whose
+    // start has already passed, are missed rather than played late.
+    const previousFrom = this.#from;
+    const fromChanged = previousFrom !== null && previousFrom !== from;
+    if (fromChanged && previousFrom != null && this.#prevLeft != null && from > previousFrom) {
+      for (let n = previousFrom + 1; n <= from && n <= COUNTDOWN_MAX; n++) {
+        const at = countdownStartLeft(n, sample.durationsMs[n] ?? 0, sample.offsetMs);
+        if (this.#prevLeft <= at && timeLeft < at) this.#settled.add(n);
+      }
+    }
+    this.#from = from;
+    const synced = sync(this.#prevLeft, this.#playing, this.#settled, fromChanged);
+    const syncedRedo = this.#applyRedo(synced, timeLeft, sample.durationsMs, sample.offsetMs, from);
     this.#take(syncedRedo, timeLeft, sample.now);
     return syncedRedo.plan;
   }
@@ -273,13 +330,23 @@ export class CountdownClock {
   /** A word that failed to start plays now if it would still be sounding.
    * One whose window has passed is missed, the same as a clock that
    * started late. A word still ahead is left for the schedule. */
-  #applyRedo(synced: CountdownSync, timeLeft: number, durationsMs: readonly number[], offsetMs: number): CountdownSync {
+  #applyRedo(
+    synced: CountdownSync,
+    timeLeft: number,
+    durationsMs: readonly number[],
+    offsetMs: number,
+    from: number,
+  ): CountdownSync {
     if (this.#redo.size === 0) return synced;
     const redo = this.#redo;
     this.#redo = new Set();
     const settled = new Set(synced.settled);
     const sounding: number[] = [];
     for (const n of redo) {
+      if (n > from) {
+        settled.add(n);
+        continue;
+      }
       const at = countdownStartLeft(n, durationsMs[n] ?? 0, offsetMs);
       if (timeLeft > at) continue;
       if (timeLeft > n * 1000 + offsetMs) sounding.push(n);
@@ -340,5 +407,6 @@ export class CountdownClock {
     this.#upcoming = [];
     this.#live = false;
     this.#redo.clear();
+    this.#from = null;
   }
 }

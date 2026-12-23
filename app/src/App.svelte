@@ -321,9 +321,9 @@
     return () => clearTimeout(timer);
   });
 
-  // The user's own turn, from ten down to zero. A new view retimes the
-  // words; one already playing keeps going until a different number is
-  // due, the move is sent, or the turn ends other than on time.
+  // The user's own turn, from the chosen second down to zero. A new view
+  // retimes the words; one already playing keeps going until a different
+  // number is due, the move is sent, or the turn ends other than on time.
   $effect(() => {
     const voice = findVoicepack(settings.audioCountdownVoice);
     const clock = view?.clock ?? null;
@@ -347,6 +347,7 @@
       timeLeft: clock ? turnTimeLeft(clock, at - receivedAt) : null,
       durationsMs: voice.durationsMs,
       offsetMs: settings.audioCountdownOffsetMs,
+      from: settings.audioCountdownFrom,
       enabled: settings.audioCountdown,
       timeout,
     });

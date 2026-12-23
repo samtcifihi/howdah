@@ -4,9 +4,11 @@
   // made (and reach every window).
   import {
     MAX_CHAT_FONT,
+    MAX_COUNTDOWN_FROM,
     MAX_COUNTDOWN_OFFSET_MS,
     MAX_STEP_MS,
     MIN_CHAT_FONT,
+    MIN_COUNTDOWN_FROM,
     settings,
     type Appearance,
     type Coordinates,
@@ -299,6 +301,10 @@
         Chat room messages
       </label>
       <p class="hint">A sound for others' messages in the arimaa.com chat room (also its panel's sound button).</p>
+    </section>
+
+    <section>
+      <h3>Voice</h3>
       <label class="check gap">
         <input type="checkbox" bind:checked={settings.audioCountdown} />
         Enable Audio Countdown
@@ -319,6 +325,21 @@
       <p class="hint countdown">
         Like the Volume setting, but controlling only the Audio Countdown volume. The Volume setting does not affect the
         Audio Countdown volume.
+      </p>
+      <label class="row slider countdown" for="countdown-from">
+        <span>Audio Countdown Starting Time</span>
+        <input
+          id="countdown-from"
+          type="range"
+          min={MIN_COUNTDOWN_FROM}
+          max={MAX_COUNTDOWN_FROM}
+          step="5"
+          bind:value={settings.audioCountdownFrom}
+        />
+        <span class="value">{settings.audioCountdownFrom} s</span>
+      </label>
+      <p class="hint countdown">
+        Your clock hitting this value triggers the audio countdown to immediately precede it.
       </p>
       <label class="row countdown">
         <span>Audio Countdown Voicepack</span>
