@@ -3,7 +3,6 @@
 // Words are placed on the audio clock, so they still start on time when
 // the window is in the background (a timer there can be held back).
 import type { CountdownPlan } from './countdown';
-import { logAudio } from './audioLog';
 import { decodedClip, prepareClip, sharedAudio } from './sound';
 
 const files = import.meta.glob<string>('../sounds/countdown/*.mp3', {
@@ -24,15 +23,12 @@ function volumeGain(percent: number): number {
 }
 
 interface Playing {
-  label: string;
-  stopped: boolean;
   n: number;
   when: number;
   source: AudioBufferSourceNode;
   gain: GainNode;
 }
 
-let nextCountdownRequest = 1;
 let master: GainNode | null = null;
 let audible: Playing | null = null;
 let pending: Playing[] = [];
@@ -55,8 +51,6 @@ function masterGain(ctx: AudioContext, volumePercent: number): GainNode {
 
 function stopPlaying(p: Playing | null) {
   if (!p) return;
-  p.stopped = true;
-  logAudio(`countdown playback stopped: ${p.label} (audio time ${p.gain.context.currentTime.toFixed(3)} s)`);
   try {
     p.source.stop();
   } catch {
@@ -70,7 +64,6 @@ function stopPlaying(p: Playing | null) {
 
 /** Drops every countdown word, playing or waiting. */
 export function stopCountdown() {
-  logAudio('countdown stop requested');
   stopPlaying(audible);
   for (const p of [...pending]) stopPlaying(p);
   pending = [];
@@ -85,47 +78,27 @@ function spawn(
   when: number,
   waiting: number[],
 ): Playing | null {
-  const label = `#C${nextCountdownRequest++} ${voiceId} ${n}`;
-  logAudio(`countdown requested: ${label} (audio time ${when.toFixed(3)} s)`);
   const url = countdownClipUrl(voiceId, n);
-  if (!url) {
-    logAudio(`countdown discarded: ${label} (missing clip)`);
-    return null;
-  }
+  if (!url) return null;
   const buffer = decodedClip(url);
   if (!buffer) {
     const preparing = prepareClip(url, `countdown ${voiceId} ${n}`);
     // Not decoded yet: the caller asks again once it is. A clip that failed
     // to decode is remembered and not asked for again.
     if (preparing instanceof Promise) {
-      const asked = performance.now();
-      logAudio(`countdown still decoding: ${label}`);
-      preparing
-        .then((b) => {
-          const waited = (performance.now() - asked).toFixed(1);
-          if (b) {
-            logAudio(`countdown ready: ${label} after ${waited} ms waiting; requesting replan`);
-            return onReady?.();
-          }
-          logAudio(`countdown discarded: ${label} (decode failed after ${waited} ms waiting)`);
-        })
-        .catch((e) => logAudio(`countdown decode/replan failed: ${label}: ${String(e)}`));
+      preparing.then((b) => b && onReady?.()).catch(() => {});
       waiting.push(n);
-    } else {
-      logAudio(`countdown discarded: ${label} (no decoded clip)`);
     }
     return null;
   }
-  logAudio(`countdown ready: ${label} (cache hit)`);
   const gain = ctx.createGain();
   gain.gain.value = 1;
   gain.connect(bus);
   const source = ctx.createBufferSource();
   source.buffer = buffer;
   source.connect(gain);
-  const playing: Playing = { label, stopped: false, n, when, source, gain };
+  const playing: Playing = { n, when, source, gain };
   source.onended = () => {
-    logAudio(`countdown playback ended: ${label} (audio time ${ctx.currentTime.toFixed(3)} s${playing.stopped ? ', stopped early' : ''})`);
     source.disconnect();
     gain.disconnect();
     if (audible === playing) audible = null;
@@ -133,11 +106,7 @@ function spawn(
   };
   try {
     source.start(when);
-    logAudio(
-      `countdown playback scheduled: ${label} (context ${ctx.state}, audio time ${ctx.currentTime.toFixed(3)} s, start ${when.toFixed(3)} s, clip ${(buffer.duration * 1000).toFixed(1)} ms, gain ${bus.gain.value.toFixed(3)})`,
-    );
   } catch (e) {
-    logAudio(`countdown scheduling failed: ${label}: ${String(e)}`);
     console.warn(`couldn't play countdown ${n}:`, e);
     source.disconnect();
     gain.disconnect();
@@ -153,10 +122,7 @@ function quietAt(node: Playing, when: number) {
   const now = node.gain.context.currentTime;
   g.cancelScheduledValues(now);
   g.setValueAtTime(1, Math.max(node.when, now));
-  if (when > now) {
-    g.setValueAtTime(0, when);
-    logAudio(`countdown quiet scheduled: ${node.label} at audio time ${when.toFixed(3)} s`);
-  }
+  if (when > now) g.setValueAtTime(0, when);
 }
 
 function clearQuiet(node: Playing) {
@@ -185,20 +151,8 @@ export function renderCountdown(plan: CountdownPlan, voiceId: string, volumePerc
   const waiting: number[] = [];
   try {
     const ctx = sharedAudio();
-    if (!ctx) {
-      logAudio('countdown plan discarded: no audio context');
-      return waiting;
-    }
-    logAudio(
-      `countdown plan: ${voiceId}, volume ${volumePercent}%, stop=${plan.stop}, now=${plan.startNow ?? '-'}, upcoming=[${plan.upcoming.map((u) => `${u.n} in ${u.delayMs.toFixed(0)} ms`).join(', ')}], context ${ctx.state}, audio time ${ctx.currentTime.toFixed(3)} s`,
-    );
-    if (ctx.state === 'suspended') {
-      logAudio('context resume requested: countdown');
-      ctx.resume().then(
-        () => logAudio(`context resume resolved: countdown (state ${ctx.state})`),
-        (e) => logAudio(`context resume failed: countdown: ${String(e)}`),
-      );
-    }
+    if (!ctx) return waiting;
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     const now = ctx.currentTime;
     promote(now);
     for (const p of [...pending]) stopPlaying(p);
@@ -219,7 +173,6 @@ export function renderCountdown(plan: CountdownPlan, voiceId: string, volumePerc
       prev = node;
     }
   } catch (e) {
-    logAudio(`countdown render failed: ${String(e)}`);
     console.warn('countdown:', e);
   }
   return waiting;

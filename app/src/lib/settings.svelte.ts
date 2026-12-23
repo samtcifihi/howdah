@@ -41,8 +41,6 @@ export interface SettingsData {
   /** Draw the first turn of the analysing engine's line as arrows. */
   engineLineArrows: boolean;
   sound: boolean;
-  /** DEBUG: keep the WebKit audio pipeline active with a silent loop. */
-  debugAudioKeepAlive: boolean;
   /** Sound volume, 0 to 100. */
   volume: number;
   /** Play the low-time ticks for both clocks when watching a game. */
@@ -109,7 +107,6 @@ export const DEFAULTS: SettingsData = {
   lastMoveArrows: true,
   engineLineArrows: true,
   sound: true,
-  debugAudioKeepAlive: true,
   volume: 100,
   spectatorTicks: false,
   audioCountdown: false,
@@ -173,7 +170,6 @@ export function parse(stored: string | null, legacy: { theme: string | null; mut
   if (typeof raw.lastMoveArrows === 'boolean') s.lastMoveArrows = raw.lastMoveArrows;
   if (typeof raw.engineLineArrows === 'boolean') s.engineLineArrows = raw.engineLineArrows;
   if (typeof raw.sound === 'boolean') s.sound = raw.sound;
-  if (typeof raw.debugAudioKeepAlive === 'boolean') s.debugAudioKeepAlive = raw.debugAudioKeepAlive;
   if (typeof raw.volume === 'number' && Number.isFinite(raw.volume)) {
     s.volume = Math.round(Math.min(100, Math.max(0, raw.volume)));
   }
@@ -267,12 +263,6 @@ class Settings {
   }
   set sound(v: boolean) {
     this.update({ sound: v });
-  }
-  get debugAudioKeepAlive() {
-    return this.#data.debugAudioKeepAlive;
-  }
-  set debugAudioKeepAlive(v: boolean) {
-    this.update({ debugAudioKeepAlive: v });
   }
   get volume() {
     return this.#data.volume;

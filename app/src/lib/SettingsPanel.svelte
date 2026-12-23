@@ -404,17 +404,6 @@
         still waits for Update in Games.
       </p>
     </section>
-    <section>
-      <h3>DEBUG</h3>
-      <label class="check">
-        <input type="checkbox" bind:checked={settings.debugAudioKeepAlive} />
-        Silent audio keep-alive
-      </label>
-      <p class="hint">
-        Normally enabled to keep the audio output ready between sounds. For testing, switch it off or back on
-        without recreating the audio context. Applies to all windows and is saved across restarts.
-      </p>
-    </section>
   </div>
 </div>
 

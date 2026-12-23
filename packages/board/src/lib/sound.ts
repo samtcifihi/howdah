@@ -24,7 +24,6 @@ import ownLoss from '../sounds/board/ownLoss.mp3?inline';
 import restore from '../sounds/board/restore.mp3?inline';
 import boardPreset from '../sounds/board/preset.json';
 import step from '../sounds/board/step.mp3?inline';
-import { logAudio } from './audioLog';
 import { trimGapless } from './mp3';
 import { dataUrlBytes, decodeWav, isWav } from './wav';
 
@@ -79,7 +78,6 @@ const buffers = new Map<string, AudioBuffer | null | Promise<AudioBuffer | null>
  * unless that's later than this after the event (the first sounds after
  * the page opens, decoded on the first click or key press). */
 const LATE_MS = 250;
-let nextRequest = 1;
 // Sources still playing. WebKit can garbage-collect a source node nothing
 // refers to before it finishes, cutting the sound off part way.
 const playing = new Set<AudioBufferSourceNode>();
@@ -89,72 +87,25 @@ const playing = new Set<AudioBufferSourceNode>();
 // again (tested: the shared node alone doesn't help).
 let output: GainNode | null = null;
 let keepAlive: AudioBufferSourceNode | null = null;
-let keepAliveEnabled = true;
 
 export function isMuted() {
   return muted;
 }
 
 export function setMuted(m: boolean) {
-  if (muted !== m) logAudio(`mute ${m ? 'on' : 'off'}`);
   muted = m;
 }
 
 /** Turns the board sounds (`BOARD_SOUNDS`: steps, moves and captures) on
  * or off; the rest still play. */
 export function setBoardSounds(on: boolean) {
-  if (boardSounds !== on) logAudio(`board sounds ${on ? 'on' : 'off'}`);
   boardSounds = on;
 }
 
 /** Sets the volume from a 0-100 setting, squared so the slider feels even. */
 export function setVolume(percent: number) {
-  const value = (Math.min(100, Math.max(0, percent)) / 100) ** 2;
-  if (gain !== value) logAudio(`volume ${percent}% (gain ${value.toFixed(3)})`);
-  gain = value;
+  gain = (Math.min(100, Math.max(0, percent)) / 100) ** 2;
   if (output) output.gain.value = gain;
-}
-
-/** Temporary diagnostic control for the silent loop. It does not close,
- * suspend, resume, or create the audio context, and does not touch its bus
- * or any ordinary/countdown sources. */
-export function setAudioKeepAlive(enabled: boolean) {
-  if (keepAliveEnabled !== enabled) {
-    logAudio(`silent keep-alive toggle: ${enabled ? 'on' : 'off'}`);
-  }
-  keepAliveEnabled = enabled;
-  syncKeepAlive();
-}
-
-function syncKeepAlive() {
-  const ctx = context;
-  if (!ctx || !output) return;
-  if (!keepAliveEnabled) {
-    if (!keepAlive) return;
-    const source = keepAlive;
-    keepAlive = null;
-    try {
-      source.stop();
-    } catch (e) {
-      logAudio(`silent keep-alive stop failed: ${String(e)}`);
-    }
-    source.disconnect();
-    logAudio(`silent keep-alive loop stopped (context ${ctx.state}, audio time ${ctx.currentTime.toFixed(3)} s)`);
-    return;
-  }
-  if (keepAlive) return;
-  const source = ctx.createBufferSource();
-  source.buffer = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
-  source.loop = true;
-  source.connect(output);
-  try {
-    source.start();
-    keepAlive = source;
-    logAudio(`silent keep-alive loop started (context ${ctx.state}, audio time ${ctx.currentTime.toFixed(3)} s)`);
-  } catch (e) {
-    source.disconnect();
-    logAudio(`silent keep-alive start failed: ${String(e)}`);
-  }
 }
 
 /** Creates the audio context and decodes every sound. Safe to call repeatedly. */
@@ -162,16 +113,14 @@ function init(): AudioContext | null {
   if (context) return context;
   if (typeof AudioContext === 'undefined') return null;
   context = new AudioContext();
-  const ctx = context;
-  logAudio(`context created: ${ctx.state}, ${ctx.sampleRate} Hz`);
-  ctx.addEventListener('statechange', () => {
-    logAudio(`context state: ${ctx.state}, audio time ${ctx.currentTime.toFixed(3)} s`);
-  });
   output = context.createGain();
   output.gain.value = gain;
   output.connect(context.destination);
-  if (!keepAliveEnabled) logAudio('silent keep-alive loop disabled at startup (debug setting)');
-  syncKeepAlive();
+  keepAlive = context.createBufferSource();
+  keepAlive.buffer = context.createBuffer(1, context.sampleRate, context.sampleRate);
+  keepAlive.loop = true;
+  keepAlive.connect(output);
+  keepAlive.start();
   decodeAll();
   return context;
 }
@@ -181,21 +130,13 @@ function decodeAll() {
   for (const [name, url] of Object.entries(sources) as [SoundName, string][]) bufferFor(name, url);
 }
 
-function bufferFor(name: SoundName, url: string): AudioBuffer | null | Promise<AudioBuffer | null> {
+function bufferFor(name: string, url: string): AudioBuffer | null | Promise<AudioBuffer | null> {
   const ctx = context;
   if (!ctx) return null;
   if (buffers.has(url)) return buffers.get(url)!;
-  const began = performance.now();
-  logAudio(`decode started: ${name}`);
   const failed = (e: unknown) => {
-    logAudio(`decode failed: ${name} after ${(performance.now() - began).toFixed(1)} ms: ${String(e)}`);
     console.warn(`couldn't decode sound ${name}:`, e);
     return null;
-  };
-  const decoded = (buffer: AudioBuffer) => {
-    logAudio(
-      `decode completed: ${name} in ${(performance.now() - began).toFixed(1)} ms (clip ${(buffer.duration * 1000).toFixed(1)} ms)`,
-    );
   };
   let bytes: Uint8Array;
   try {
@@ -214,24 +155,15 @@ function bufferFor(name: SoundName, url: string): AudioBuffer | null | Promise<A
       failed(e);
     }
     buffers.set(url, buffer);
-    if (buffer) decoded(buffer);
     return buffer;
   }
   // The platform decodes the rest (the MP3s); it takes the bytes, so it
   // gets a copy, and the header is read from these.
   const decoding = ctx
     .decodeAudioData(bytes.slice().buffer)
-    .then((buffer) => {
-      try {
-        return trimGapless(ctx, bytes, buffer);
-      } catch (e) {
-        failed(e);
-        throw e;
-      }
-    }, failed)
+    .then((buffer) => trimGapless(ctx, bytes, buffer), failed)
     .then((buffer) => {
       buffers.set(url, buffer);
-      if (buffer) decoded(buffer);
       return buffer;
     });
   buffers.set(url, decoding);
@@ -253,14 +185,9 @@ export function setThemeSounds(theme: Partial<Record<BoardSoundName, string>>, p
  */
 export function unlockOnInteraction() {
   const unlock = () => {
-    const ctx = init();
-    if (ctx) {
-      logAudio(`context resume requested: first interaction (state ${ctx.state}, audio time ${ctx.currentTime.toFixed(3)} s)`);
-      ctx.resume().then(
-        () => logAudio(`context resume resolved: first interaction (state ${ctx.state}, audio time ${ctx.currentTime.toFixed(3)} s)`),
-        (e) => logAudio(`context resume failed: first interaction: ${String(e)}`),
-      );
-    }
+    init()
+      ?.resume()
+      .catch(() => {});
     window.removeEventListener('pointerdown', unlock, true);
     window.removeEventListener('keydown', unlock, true);
   };
@@ -271,49 +198,22 @@ export function unlockOnInteraction() {
 export function play(name: SoundName) {
   // Shows which event played, also for those without a sound yet.
   if (import.meta.env.DEV) console.debug(`sound: ${name}`);
-  const request = `#${nextRequest++} ${name}`;
-  logAudio(`sound requested: ${request}`);
-  if (muted || (!boardSounds && isBoardSound(name))) {
-    logAudio(`playback discarded: ${request} (${muted ? 'muted' : 'board sounds disabled'})`);
-    return;
-  }
+  if (muted || (!boardSounds && isBoardSound(name))) return;
   init();
   const url = sources[name];
   const buffer = url ? bufferFor(name, url) : null;
   if (buffer instanceof Promise) {
     const asked = performance.now();
-    logAudio(`sound still decoding: ${request}`);
     buffer.then((b) => {
-      const waited = performance.now() - asked;
-      if (!b) logAudio(`playback discarded: ${request} (decode failed after ${waited.toFixed(1)} ms waiting)`);
-      else if (waited > LATE_MS) {
-        logAudio(`playback discarded: ${request} (too late: waited ${waited.toFixed(1)} ms; limit ${LATE_MS} ms)`);
-      } else {
-        logAudio(`sound ready: ${request} after ${waited.toFixed(1)} ms waiting`);
-        start(name, b, request);
-      }
+      if (b && performance.now() - asked <= LATE_MS) start(name, b);
     });
-  } else if (buffer) {
-    logAudio(`sound ready: ${request} (cache hit)`);
-    start(name, buffer, request);
-  } else {
-    logAudio(`playback discarded: ${request} (${!url ? 'no sound file' : !context ? 'no context' : 'no decoded buffer'})`);
-  }
+  } else if (buffer) start(name, buffer);
 }
 
-function start(name: SoundName, buffer: AudioBuffer, request: string) {
+function start(name: SoundName, buffer: AudioBuffer) {
   const ctx = context;
-  if (!ctx || !output || muted || (!boardSounds && isBoardSound(name))) {
-    logAudio(`playback discarded: ${request} (${!ctx || !output ? 'no context/output' : muted ? 'muted' : 'board sounds disabled'})`);
-    return;
-  }
-  if (ctx.state === 'suspended') {
-    logAudio(`context resume requested: ${request}`);
-    ctx.resume().then(
-      () => logAudio(`context resume resolved: ${request} (state ${ctx.state})`),
-      (e) => logAudio(`context resume failed: ${request}: ${String(e)}`),
-    );
-  }
+  if (!ctx || !output || muted || (!boardSounds && isBoardSound(name))) return;
+  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
   const source = ctx.createBufferSource();
   source.buffer = buffer;
   if (isBoardSound(name)) source.playbackRate.value = 1 + (Math.random() * 2 - 1) * variation;
@@ -322,17 +222,8 @@ function start(name: SoundName, buffer: AudioBuffer, request: string) {
   source.onended = () => {
     playing.delete(source);
     source.disconnect();
-    logAudio(`playback ended: ${request} (audio time ${ctx.currentTime.toFixed(3)} s)`);
   };
-  try {
-    source.start();
-    logAudio(
-      `playback scheduled: ${request} (context ${ctx.state}, audio time ${ctx.currentTime.toFixed(3)} s, gain ${gain.toFixed(3)})`,
-    );
-  } catch (e) {
-    logAudio(`playback scheduling failed: ${request}: ${String(e)}`);
-    throw e;
-  }
+  source.start();
 }
 
 /** Context state, for debugging (e.g. from the devtools console). */
