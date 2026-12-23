@@ -4,8 +4,11 @@
   // made (and reach every window).
   import {
     MAX_CHAT_FONT,
+    MAX_COUNTDOWN_FROM,
+    MAX_COUNTDOWN_OFFSET_MS,
     MAX_STEP_MS,
     MIN_CHAT_FONT,
+    MIN_COUNTDOWN_FROM,
     settings,
     type Appearance,
     type Coordinates,
@@ -13,6 +16,8 @@
     type TimeFormat,
   } from './settings.svelte';
   import { play } from '@howdah/board/sound';
+  import { VOICEPACKS } from '@howdah/board/countdown';
+  import { playCountdownPreview, setCountdownVolume, stopCountdownPreview } from '@howdah/board/countdownAudio';
   import { boardThemes, findBoardTheme, findPieceSet, findTheme, pieceSets } from '@howdah/board/theme';
   import MiniBoard from '@howdah/board/board/MiniBoard.svelte';
   import type { ChatPresence } from './chatroom';
@@ -73,6 +78,19 @@
   const defaultSaved = $derived([...setupChoices, ...namedChoices].some((p) => p.key === settings.defaultSetup));
 
   const hoverHint = $derived(hoverChoices.find((c) => c.value === settings.hoverInput)?.hint);
+
+  // A sample of the selected voice. Picking another voice starts that one
+  // from ten; leaving settings stops it. The countdown's own volume, not
+  // the app volume.
+  let playingSample = $state(false);
+  $effect(() => setCountdownVolume(settings.audioCountdownVolume));
+  $effect(() => {
+    if (!playingSample) return;
+    playCountdownPreview(settings.audioCountdownVoice, () => {
+      playingSample = false;
+    });
+    return () => stopCountdownPreview();
+  });
 
   const boardAttribution = $derived(findBoardTheme(settings.board).attribution);
   const piecesAttribution = $derived(findPieceSet(settings.pieces).attribution);
@@ -286,6 +304,81 @@
     </section>
 
     <section>
+      <h3>Voice</h3>
+      <label class="check gap">
+        <input type="checkbox" bind:checked={settings.audioCountdown} />
+        Enable Audio Countdown
+      </label>
+      <p class="hint">A voice counting down the seconds when you're low on time.</p>
+      <label class="row slider countdown" for="countdown-volume">
+        <span>Audio Countdown Volume</span>
+        <input
+          id="countdown-volume"
+          type="range"
+          min="0"
+          max="100"
+          step="5"
+          bind:value={settings.audioCountdownVolume}
+        />
+        <span class="value">{settings.audioCountdownVolume}%</span>
+      </label>
+      <p class="hint countdown">
+        Like the Volume setting, but controlling only the Audio Countdown volume. The Volume setting does not affect the
+        Audio Countdown volume.
+      </p>
+      <label class="row slider countdown" for="countdown-from">
+        <span>Audio Countdown Starting Time</span>
+        <input
+          id="countdown-from"
+          type="range"
+          min={MIN_COUNTDOWN_FROM}
+          max={MAX_COUNTDOWN_FROM}
+          step="5"
+          bind:value={settings.audioCountdownFrom}
+        />
+        <span class="value">{settings.audioCountdownFrom} s</span>
+      </label>
+      <p class="hint countdown">
+        Your clock hitting this value triggers the audio countdown to immediately precede it.
+      </p>
+      <label class="row countdown">
+        <span>Audio Countdown Voicepack</span>
+        <select bind:value={settings.audioCountdownVoice}>
+          {#each VOICEPACKS as v (v.id)}
+            <option value={v.id}>{v.name}</option>
+          {/each}
+        </select>
+      </label>
+      <p class="hint countdown voice-sample">
+        <button
+          type="button"
+          aria-pressed={playingSample}
+          title={playingSample ? 'Stop the sample' : 'Play this voice from ten down to zero'}
+          onclick={() => (playingSample = !playingSample)}
+        >
+          {playingSample ? 'Stop' : 'Play sample'}
+        </button>
+      </p>
+      <label class="row slider countdown">
+        <span>Audio Countdown Offset</span>
+        <input
+          type="range"
+          min="0"
+          max={MAX_COUNTDOWN_OFFSET_MS}
+          step="10"
+          bind:value={settings.audioCountdownOffsetMs}
+        />
+        <span class="value"
+          >{settings.audioCountdownOffsetMs === 0 ? 'instant' : `${settings.audioCountdownOffsetMs} ms`}</span
+        >
+      </label>
+      <p class="hint countdown">
+        Positive values correspond to the positive length of time left between the end of a given audio clip and the
+        timing event which triggers it.
+      </p>
+    </section>
+
+    <section>
       <h3>Boards</h3>
       <fieldset class="row">
         <legend>New boards</legend>
@@ -422,6 +515,13 @@
     width: 96px;
     flex: none;
   }
+  .row.countdown > span {
+    width: 11.5rem;
+    line-height: 1.25;
+  }
+  .hint.countdown {
+    margin-left: calc(11.5rem + 12px);
+  }
   fieldset {
     border: none;
     padding: 0;
@@ -492,5 +592,11 @@
     margin: -2px 0 0 108px;
     font-size: 12px;
     color: var(--muted);
+  }
+  .hint.voice-sample {
+    margin: 2px 0 2px calc(11.5rem + 12px);
+  }
+  .hint.voice-sample button {
+    min-width: 6.75rem;
   }
 </style>

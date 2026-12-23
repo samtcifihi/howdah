@@ -18,6 +18,8 @@
   import Board from '@howdah/board/board/Board.svelte';
   import { type AnimHooks, BoardModel } from '@howdah/board/board/boardModel.svelte';
   import { nextTick, turnTimeLeft } from '@howdah/board/clock';
+  import { CountdownClock, findVoicepack } from '@howdah/board/countdown';
+  import { onCountdownReady, renderCountdown, stopCountdown } from '@howdah/board/countdownAudio';
   import {
     bottomSide,
     nextPerspective,
@@ -27,6 +29,8 @@
     type Perspective,
   } from '@howdah/board/geometry';
   import { ticksFor } from './lib/clockTicks';
+  import { userCountdownSide } from './lib/countdownSide';
+  import { openingPerspective } from './lib/openingPerspective';
   import { barProps } from './lib/playerBar';
   import { gameInfoParts, gameLink } from './lib/gameInfo';
   import MetaLine from './lib/MetaLine.svelte';
@@ -188,6 +192,13 @@
     return () => clearInterval(timer);
   });
 
+  // The voice on the user's own clock. Words are placed on the audio
+  // clock, so this isn't driven by `now`: that ticks many times a second,
+  // and a background tab holds such timers back.
+  const countdown = new CountdownClock();
+  let countdownEpoch = $state(0);
+  onCountdownReady(() => countdownEpoch++);
+
   /** Which puzzle the board was last turned for. */
   let shownPuzzle = '';
   /** The side whose mistakes the board was last turned for. */
@@ -202,12 +213,10 @@
     const sig = v.players ? `${v.players.gold.name}|${v.players.silver.name}${test}` : '';
     if (sig !== matchSig || (v.players && v.moves.length === 0 && (view?.moves.length ?? 0) > 0)) {
       matchKey++;
-      if (isSpectating(v)) {
-        perspective = 'neutral';
-      } else if (settings.humanAtBottom) {
-        const side = loneHuman(v);
-        if (side) perspective = side === 'silver' ? 'silver' : 'gold';
-      }
+      // A lone human still goes to the bottom when that setting is on.
+      // A match nobody plays at this board opens in the neutral view.
+      const opening = openingPerspective(v.players, settings.humanAtBottom);
+      if (opening) perspective = opening;
     }
     matchSig = sig;
     // A puzzle, as it opens (also in a new window's first view), puts the
@@ -326,6 +335,45 @@
     };
     schedule();
     return () => clearTimeout(timer);
+  });
+
+  // The user's own turn, from the chosen second down to zero. A new view
+  // retimes the words; one already playing keeps going until a different
+  // number is due, the move is sent, or the turn ends other than on time.
+  $effect(() => {
+    const voice = findVoicepack(settings.audioCountdownVoice);
+    const clock = view?.clock ?? null;
+    const result = view?.result ?? null;
+    const timeout = result?.reason === 'timeout';
+    // A clock worked out for a move already played, or a game that ended
+    // some other way than timing out, isn't counted.
+    const blocked = clock?.past === true || (result != null && !timeout);
+    const side = userCountdownSide(
+      view?.players ?? null,
+      watch != null,
+      watch?.side ?? null,
+      clock?.running ?? null,
+      blocked,
+    );
+    const key = side && clock?.running === side ? `${view?.phase}|${view?.ply}|${side}` : null;
+    const at = performance.now();
+    const plan = countdown.update({
+      now: at,
+      key,
+      timeLeft: clock ? turnTimeLeft(clock, at - receivedAt) : null,
+      durationsMs: voice.durationsMs,
+      offsetMs: settings.audioCountdownOffsetMs,
+      from: settings.audioCountdownFrom,
+      enabled: settings.audioCountdown,
+      timeout,
+    });
+    // A clip that was still decoding is placed once it finishes. Nothing
+    // is stopped when this effect re-runs: that would cut the word off
+    // on every view.
+    void countdownEpoch;
+    if (plan) {
+      for (const n of renderCountdown(plan, voice.id, settings.audioCountdownVolume)) countdown.redo(n);
+    }
   });
 
   $effect(() => savePref('flipped', prefForPerspective(perspective)));
@@ -484,6 +532,7 @@
     const stopFollowing = games.follow();
     void rememberSize();
     return () => {
+      stopCountdown();
       stopFollowing();
       window.removeEventListener('focus', reloadEngines);
       unlisten.then((f) => f());
@@ -838,12 +887,32 @@
 
   function commit() {
     if (!view) return;
+    // Sending the live move cuts the word off, including "zero". A move
+    // the server refuses starts the countdown again. A plan that isn't
+    // the live move doesn't hold it.
+    const live = view.playsLive;
+    if (live) {
+      const voice = findVoicepack(settings.audioCountdownVoice);
+      renderCountdown(countdown.hold(), voice.id, settings.audioCountdownVolume);
+    }
+    const refused = () => {
+      if (!live) return;
+      countdown.release();
+      countdownEpoch++;
+    };
     if (view.phase === 'setup') {
       const color = view.position.sideToMove;
       const key = setupKey(view.position.pieces, color);
-      run(api.commitSetup()).then((ok) => ok && key && rememberSetup(color, key));
-    } else if (view.turn) run(api.commitTurn()).then((ok) => ok && play('lastStep'));
-    else if (view.planMove) run(api.commitTurn());
+      run(api.commitSetup()).then((ok) => {
+        if (ok && key) rememberSetup(color, key);
+        else if (!ok) refused();
+      });
+    } else if (view.turn) {
+      run(api.commitTurn()).then((ok) => {
+        if (ok) play('lastStep');
+        else refused();
+      });
+    } else if (view.planMove) run(api.commitTurn()).then((ok) => !ok && refused());
   }
 
   /** Sounds for an animation. Steps of a turn being entered are all soft;

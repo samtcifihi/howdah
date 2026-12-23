@@ -2,6 +2,13 @@
 // a missing or unreadable store just means the defaults. Settings that
 // matter to the backend (engines) live in the app config dir instead.
 import { STEP_MS } from '@howdah/board/board/boardModel.svelte';
+import {
+  DEFAULT_COUNTDOWN_FROM,
+  DEFAULT_COUNTDOWN_VOICE,
+  COUNTDOWN_MAX,
+  COUNTDOWN_MIN_FROM,
+  findVoicepack,
+} from '@howdah/board/countdown';
 import { findBoardTheme, findPieceSet, splitThemeId } from '@howdah/board/theme';
 import type { Coordinates, HoverInput } from '@howdah/board/types';
 import type { AnalysisMode } from './bindings/AnalysisMode';
@@ -19,6 +26,13 @@ export type TimeFormat = 'system' | '12' | '24';
 
 /** The slowest step animation the setting allows, in ms. */
 export const MAX_STEP_MS = 600;
+
+/** The furthest ahead of a mark the countdown word may end, in ms. */
+export const MAX_COUNTDOWN_OFFSET_MS = 600;
+
+/** The countdown's starting second: the setting's range, in steps of 5. */
+export const MIN_COUNTDOWN_FROM = COUNTDOWN_MIN_FROM;
+export const MAX_COUNTDOWN_FROM = COUNTDOWN_MAX;
 
 /** The sizes the chat text can be, in px. */
 export const MIN_CHAT_FONT = 11;
@@ -41,6 +55,16 @@ export interface SettingsData {
   volume: number;
   /** Play the low-time ticks for both clocks when watching a game. */
   spectatorTicks: boolean;
+  /** A voice counting down the seconds on the user's own clock. */
+  audioCountdown: boolean;
+  /** Its loudness, 0 to 100. The Volume setting does not change it. */
+  audioCountdownVolume: number;
+  /** The second the voice starts at, then counting down to zero. */
+  audioCountdownFrom: number;
+  /** Which voice (`countdown.ts`). */
+  audioCountdownVoice: string;
+  /** How long before a second the word finishes, in ms. */
+  audioCountdownOffsetMs: number;
   /** Play the chat sound for others' messages in the gameroom's chat room. */
   chatRoomSound: boolean;
   /** How the chat room and its archive show people coming and going. */
@@ -97,6 +121,11 @@ export const DEFAULTS: SettingsData = {
   sound: true,
   volume: 100,
   spectatorTicks: false,
+  audioCountdown: false,
+  audioCountdownVolume: 100,
+  audioCountdownFrom: DEFAULT_COUNTDOWN_FROM,
+  audioCountdownVoice: DEFAULT_COUNTDOWN_VOICE,
+  audioCountdownOffsetMs: 250,
   chatRoomSound: true,
   chatPresence: 'summary',
   stepMs: STEP_MS,
@@ -158,6 +187,19 @@ export function parse(stored: string | null, legacy: { theme: string | null; mut
     s.volume = Math.round(Math.min(100, Math.max(0, raw.volume)));
   }
   if (typeof raw.spectatorTicks === 'boolean') s.spectatorTicks = raw.spectatorTicks;
+  if (typeof raw.audioCountdown === 'boolean') s.audioCountdown = raw.audioCountdown;
+  if (typeof raw.audioCountdownVolume === 'number' && Number.isFinite(raw.audioCountdownVolume)) {
+    s.audioCountdownVolume = Math.round(Math.min(100, Math.max(0, raw.audioCountdownVolume)));
+  }
+  if (typeof raw.audioCountdownFrom === 'number' && Number.isFinite(raw.audioCountdownFrom)) {
+    const clamped = Math.min(MAX_COUNTDOWN_FROM, Math.max(MIN_COUNTDOWN_FROM, raw.audioCountdownFrom));
+    s.audioCountdownFrom = Math.round(clamped / 5) * 5;
+  }
+  if (typeof raw.audioCountdownVoice === 'string') s.audioCountdownVoice = findVoicepack(raw.audioCountdownVoice).id;
+  if (typeof raw.audioCountdownOffsetMs === 'number' && Number.isFinite(raw.audioCountdownOffsetMs)) {
+    const clamped = Math.min(MAX_COUNTDOWN_OFFSET_MS, Math.max(0, raw.audioCountdownOffsetMs));
+    s.audioCountdownOffsetMs = Math.round(clamped / 10) * 10;
+  }
   if (typeof raw.chatRoomSound === 'boolean') s.chatRoomSound = raw.chatRoomSound;
   if (raw.chatPresence === 'all' || raw.chatPresence === 'summary' || raw.chatPresence === 'hidden') {
     s.chatPresence = raw.chatPresence;
@@ -250,6 +292,36 @@ class Settings {
   }
   set spectatorTicks(v: boolean) {
     this.update({ spectatorTicks: v });
+  }
+  get audioCountdown() {
+    return this.#data.audioCountdown;
+  }
+  set audioCountdown(v: boolean) {
+    this.update({ audioCountdown: v });
+  }
+  get audioCountdownVolume() {
+    return this.#data.audioCountdownVolume;
+  }
+  set audioCountdownVolume(v: number) {
+    this.update({ audioCountdownVolume: v });
+  }
+  get audioCountdownFrom() {
+    return this.#data.audioCountdownFrom;
+  }
+  set audioCountdownFrom(v: number) {
+    this.update({ audioCountdownFrom: v });
+  }
+  get audioCountdownVoice() {
+    return this.#data.audioCountdownVoice;
+  }
+  set audioCountdownVoice(v: string) {
+    this.update({ audioCountdownVoice: v });
+  }
+  get audioCountdownOffsetMs() {
+    return this.#data.audioCountdownOffsetMs;
+  }
+  set audioCountdownOffsetMs(v: number) {
+    this.update({ audioCountdownOffsetMs: v });
   }
   get chatRoomSound() {
     return this.#data.chatRoomSound;

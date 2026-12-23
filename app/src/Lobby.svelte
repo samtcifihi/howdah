@@ -703,7 +703,7 @@
     <div class="scroll">
       <ul class="nav">
         {#each nav as item (item.id)}
-          <li>
+          <li class="nav-group">
             {@render navItem(item)}
             {#if item.id === 'home' && puzzlesOpen}
               <ul class="sub" aria-label="Home panels">
@@ -1029,7 +1029,15 @@
     margin: 0;
     padding: 0;
   }
-  .nav > li + li {
+  /* A group stacks its main button above any nested panels, rather than
+   * inheriting horizontal row styling from other lists. */
+  .nav > .nav-group {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+  .nav > .nav-group + .nav-group {
     margin-top: 2px;
   }
   .nav-item {
@@ -1099,6 +1107,9 @@
     position: relative;
     display: flex;
     align-items: center;
+    gap: 0;
+    padding: 0;
+    border: 0;
   }
   .sub-row + .sub-row {
     margin-top: 1px;

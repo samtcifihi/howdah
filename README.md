@@ -37,7 +37,8 @@ game archive offline. It runs on Windows, Linux and macOS.
   marked. `f` turns the board through gold's view, silver's, and a
   neutral view (gold's home rank on the left, silver's on the right;
   gold's name stays above the board and silver's below, each by its
-  rank); notation stays the same either way.
+  rank). A game you watch opens in the neutral view, and so does the
+  board beside the chat; notation stays the same either way.
 - A move tree with variations, comments and move glyphs. Try a line
   anywhere in a game, and it's kept as a variation.
 - Load and copy game records in the PGN-style Arimaa format. Going
@@ -46,8 +47,9 @@ game archive offline. It runs on Windows, Linux and macOS.
   pop out into a window of its own and dock back.
 - A position editor: set up any position, then analyse it, play from it
   or search for it.
-- Clocks and time controls (fractions of a second too), sounds, board
-  and piece themes, and light and dark colors.
+- Clocks and time controls (fractions of a second too), sounds, a voice
+  counting down the end of your own turn, board and piece themes, and
+  light and dark colors.
 
 **Analysis**
 
