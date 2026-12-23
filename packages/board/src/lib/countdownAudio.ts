@@ -2,7 +2,10 @@
 // app volume, and a clip that can't be found or decoded is skipped.
 // Words are placed on the audio clock, so they still start on time when
 // the window is in the background (a timer there can be held back).
+// A sample of a voice (the settings button) is the same clips, from ten
+// down to zero, and is kept apart from a game's countdown.
 import type { CountdownPlan } from './countdown';
+import { COUNTDOWN_NUMBERS, previewCues } from './countdown';
 import { decodedClip, prepareClip, sharedAudio } from './sound';
 
 const files = import.meta.glob<string>('../sounds/countdown/*.mp3', {
@@ -176,4 +179,87 @@ export function renderCountdown(plan: CountdownPlan, voiceId: string, volumePerc
     console.warn('countdown:', e);
   }
   return waiting;
+}
+
+let previewGen = 0;
+let previewNodes: Playing[] = [];
+let previewVolume = 100;
+
+/** The countdown loudness, including a sample already playing. */
+export function setCountdownVolume(percent: number) {
+  previewVolume = percent;
+  if (master) master.gain.value = volumeGain(percent);
+}
+
+/** Stops a voice sample. A game's countdown is left alone. */
+export function stopCountdownPreview() {
+  previewGen++;
+  for (const node of previewNodes) stopPlaying(node);
+  previewNodes = [];
+}
+
+/** Plays the voice from ten down to zero, each word a second after the
+ * last, at the countdown volume. `onDone` runs when it finishes. A missing
+ * clip is skipped. Calling it again, or stopping, drops the one in progress. */
+export function playCountdownPreview(voiceId: string, onDone: () => void) {
+  stopCountdownPreview();
+  const gen = previewGen;
+  let settled = false;
+  const done = () => {
+    if (settled || gen !== previewGen) return;
+    settled = true;
+    previewNodes = [];
+    onDone();
+  };
+
+  const prepares = COUNTDOWN_NUMBERS.map((n) => {
+    const url = countdownClipUrl(voiceId, n);
+    if (!url) return Promise.resolve(null);
+    const ready = decodedClip(url);
+    if (ready) return Promise.resolve(ready);
+    const preparing = prepareClip(url, `countdown ${voiceId} ${n}`);
+    return preparing instanceof Promise ? preparing : Promise.resolve(preparing);
+  });
+
+  void Promise.all(prepares).then(
+    () => {
+      if (gen !== previewGen) return;
+      try {
+        const ctx = sharedAudio();
+        if (!ctx) {
+          done();
+          return;
+        }
+        if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+        const bus = masterGain(ctx, previewVolume);
+        const now = ctx.currentTime;
+        let last: Playing | null = null;
+        const waiting: number[] = [];
+        for (const cue of previewCues()) {
+          const node = spawn(ctx, bus, voiceId, cue.n, now + cue.delayMs / 1000, waiting);
+          if (!node) continue;
+          previewNodes.push(node);
+          last = node;
+        }
+        if (!last) {
+          done();
+          return;
+        }
+        const endNode = last;
+        const inner = endNode.source.onended;
+        endNode.source.onended = (ev) => {
+          inner?.call(endNode.source, ev);
+          if (gen !== previewGen) return;
+          done();
+        };
+      } catch (e) {
+        console.warn('countdown preview:', e);
+        done();
+      }
+    },
+    (e) => {
+      console.warn('countdown preview:', e);
+      done();
+    },
+  );
 }

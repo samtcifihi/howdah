@@ -15,6 +15,7 @@
   } from './settings.svelte';
   import { play } from '@howdah/board/sound';
   import { VOICEPACKS } from '@howdah/board/countdown';
+  import { playCountdownPreview, setCountdownVolume, stopCountdownPreview } from '@howdah/board/countdownAudio';
   import { boardThemes, findBoardTheme, findPieceSet, findTheme, pieceSets } from '@howdah/board/theme';
   import MiniBoard from '@howdah/board/board/MiniBoard.svelte';
   import type { ChatPresence } from './chatroom';
@@ -75,6 +76,19 @@
   const defaultSaved = $derived([...setupChoices, ...namedChoices].some((p) => p.key === settings.defaultSetup));
 
   const hoverHint = $derived(hoverChoices.find((c) => c.value === settings.hoverInput)?.hint);
+
+  // A sample of the selected voice. Picking another voice starts that one
+  // from ten; leaving settings stops it. The countdown's own volume, not
+  // the app volume.
+  let playingSample = $state(false);
+  $effect(() => setCountdownVolume(settings.audioCountdownVolume));
+  $effect(() => {
+    if (!playingSample) return;
+    playCountdownPreview(settings.audioCountdownVoice, () => {
+      playingSample = false;
+    });
+    return () => stopCountdownPreview();
+  });
 
   const boardAttribution = $derived(findBoardTheme(settings.board).attribution);
   const piecesAttribution = $derived(findPieceSet(settings.pieces).attribution);
@@ -314,6 +328,16 @@
           {/each}
         </select>
       </label>
+      <p class="hint countdown voice-sample">
+        <button
+          type="button"
+          aria-pressed={playingSample}
+          title={playingSample ? 'Stop the sample' : 'Play this voice from ten down to zero'}
+          onclick={() => (playingSample = !playingSample)}
+        >
+          {playingSample ? 'Stop' : 'Play sample'}
+        </button>
+      </p>
       <label class="row slider countdown">
         <span>Audio Countdown Offset</span>
         <input
@@ -547,5 +571,11 @@
     margin: -2px 0 0 108px;
     font-size: 12px;
     color: var(--muted);
+  }
+  .hint.voice-sample {
+    margin: 2px 0 2px calc(11.5rem + 12px);
+  }
+  .hint.voice-sample button {
+    min-width: 6.75rem;
   }
 </style>

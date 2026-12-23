@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CountdownClock, countdownStartLeft, findVoicepack, syncCountdown, VOICEPACKS } from './countdown';
+import { CountdownClock, countdownStartLeft, findVoicepack, previewCues, syncCountdown, VOICEPACKS } from './countdown';
 import { mp3Gapless } from './mp3';
 
 const clips = import.meta.glob<string>('../sounds/countdown/*.mp3', {
@@ -240,6 +240,22 @@ describe('voicepacks', () => {
     expect(VOICEPACKS.map((v) => v.name)).toEqual(['Luna (English, AI)', 'Akane (Japanese, AI)']);
     expect(findVoicepack('nope').id).toBe('luna-english-ai');
     expect(findVoicepack('akane-japanese-ai').name).toBe('Akane (Japanese, AI)');
+  });
+
+  it('samples a voice from ten down to zero, a second apart', () => {
+    expect(previewCues().map((cue) => [cue.n, cue.delayMs])).toEqual([
+      [10, 0],
+      [9, 1_000],
+      [8, 2_000],
+      [7, 3_000],
+      [6, 4_000],
+      [5, 5_000],
+      [4, 6_000],
+      [3, 7_000],
+      [2, 8_000],
+      [1, 9_000],
+      [0, 10_000],
+    ]);
   });
 
   it('records each clip at the length it is heard', () => {

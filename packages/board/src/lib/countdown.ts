@@ -57,6 +57,14 @@ export function countdownStartLeft(n: number, lengthMs: number, offsetMs: number
   return n * 1000 + lengthMs + offsetMs;
 }
 
+/** How far apart the words of a voice sample start. */
+export const PREVIEW_STEP_MS = 1000;
+
+/** A sample of a voice: ten down to zero, each word a second after the last. */
+export function previewCues(stepMs = PREVIEW_STEP_MS): { n: number; delayMs: number }[] {
+  return COUNTDOWN_NUMBERS.map((n, i) => ({ n, delayMs: i * stepMs }));
+}
+
 /** What to do with the audio after a sample of the clock. */
 export interface CountdownPlan {
   /** Stop the word that's playing before anything else. */
