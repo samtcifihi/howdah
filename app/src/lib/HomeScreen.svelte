@@ -3,6 +3,10 @@
   // board, record, position editor, puzzles), what waits on the user, and
   // the open boards as cards.
   import type { Theme } from '@howdah/board/theme';
+  import { COUNTDOWN_NUMBERS, VOICEPACKS } from '@howdah/board/countdown';
+  import { countdownClipUrl, renderCountdown } from '@howdah/board/countdownAudio';
+  import { play, prepareClip, type SoundName } from '@howdah/board/sound';
+  import { settings } from './settings.svelte';
   import Icon, { type IconName } from './Icon.svelte';
   import MiniBoard from '@howdah/board/board/MiniBoard.svelte';
   import type { EngineSpec } from './bindings/EngineSpec';
@@ -47,6 +51,35 @@
     onEnginesChanged,
     onEngines,
   }: Props = $props();
+
+  const soundTests: { name: SoundName; label: string }[] = [
+    { name: 'gameStart', label: 'Game start' },
+    { name: 'chat', label: 'Chatroom message' },
+    { name: 'notification', label: 'Notification' },
+    { name: 'yourTurn', label: 'Your turn' },
+    { name: 'tick', label: 'Low-time tick' },
+    { name: 'step', label: 'Board step' },
+    { name: 'lastStep', label: 'Last step' },
+    { name: 'win', label: 'Win' },
+    { name: 'loss', label: 'Loss' },
+  ];
+
+  // Preview a word through the ordinary countdown audio path, even when
+  // the countdown itself is disabled. Don't play older requests after a
+  // newer click if their decoding finishes out of order.
+  let countdownTestRequest = 0;
+  async function testCountdown(voiceId: string, n: number) {
+    const request = ++countdownTestRequest;
+    const url = countdownClipUrl(voiceId, n);
+    if (!url) return;
+    try {
+      const buffer = await prepareClip(url, `countdown ${voiceId} ${n}`);
+      if (!buffer || request !== countdownTestRequest) return;
+      renderCountdown({ stop: true, startNow: n, upcoming: [] }, voiceId, settings.audioCountdownVolume);
+    } catch (e) {
+      console.warn('countdown test:', e);
+    }
+  }
 
   const actions = $derived<{ label: string; about: string; icon: IconName; run: () => void; primary?: boolean }[]>([
     {
@@ -105,6 +138,31 @@
         </button>
       {/each}
     </div>
+  </section>
+
+  <section aria-labelledby="audio-testing-title">
+    <h2 id="audio-testing-title">Audio testing</h2>
+    <p class="audio-hint">Sound effects use the current Volume settings. All tests are local; no chat messages are sent.</p>
+    <div class="sound-tests">
+      {#each soundTests as test (test.name)}
+        <button type="button" onclick={() => play(test.name)}>{test.label}</button>
+      {/each}
+    </div>
+    <p class="audio-hint countdown-hint">
+      Countdown previews use Audio Countdown Volume, even when Volume is muted or the countdown is disabled.
+    </p>
+    {#each VOICEPACKS as voice (voice.id)}
+      <div class="voice-test">
+        <h3>{voice.name}</h3>
+        <div class="sound-tests">
+          {#each COUNTDOWN_NUMBERS as n (n)}
+            <button type="button" aria-label={`${voice.name}: ${n}`} onclick={() => testCountdown(voice.id, n)}>
+              {n}
+            </button>
+          {/each}
+        </div>
+      </div>
+    {/each}
   </section>
 
   <section aria-labelledby="windows-title">
@@ -211,6 +269,29 @@
   .action.primary .action-about {
     color: inherit;
     opacity: 0.85;
+  }
+  .audio-hint {
+    margin: 0 0 10px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .sound-tests {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .countdown-hint {
+    margin-top: 16px;
+  }
+  .voice-test + .voice-test {
+    margin-top: 12px;
+  }
+  .voice-test h3 {
+    margin: 0 0 6px;
+    font-size: 13px;
+  }
+  .voice-test button {
+    min-width: 34px;
   }
   .windows {
     list-style: none;
