@@ -3,6 +3,7 @@
   // board, record, position editor, puzzles), what waits on the user, and
   // the open boards as cards.
   import type { Theme } from '@howdah/board/theme';
+  import { logAudio } from '@howdah/board/audioLog';
   import { COUNTDOWN_NUMBERS, VOICEPACKS } from '@howdah/board/countdown';
   import { countdownClipUrl, renderCountdown } from '@howdah/board/countdownAudio';
   import { play, prepareClip, type SoundName } from '@howdah/board/sound';
@@ -70,13 +71,23 @@
   let countdownTestRequest = 0;
   async function testCountdown(voiceId: string, n: number) {
     const request = ++countdownTestRequest;
+    const label = `#P${request} ${voiceId} ${n}`;
+    logAudio(`countdown preview requested: ${label}`);
     const url = countdownClipUrl(voiceId, n);
-    if (!url) return;
+    if (!url) {
+      logAudio(`countdown preview discarded: ${label} (missing clip)`);
+      return;
+    }
     try {
       const buffer = await prepareClip(url, `countdown ${voiceId} ${n}`);
-      if (!buffer || request !== countdownTestRequest) return;
+      if (!buffer || request !== countdownTestRequest) {
+        logAudio(`countdown preview discarded: ${label} (${!buffer ? 'no decoded clip' : 'superseded'})`);
+        return;
+      }
+      logAudio(`countdown preview ready: ${label}`);
       renderCountdown({ stop: true, startNow: n, upcoming: [] }, voiceId, settings.audioCountdownVolume);
     } catch (e) {
+      logAudio(`countdown preview failed: ${label}: ${String(e)}`);
       console.warn('countdown test:', e);
     }
   }

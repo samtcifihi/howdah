@@ -18,6 +18,7 @@
   import Board from '@howdah/board/board/Board.svelte';
   import { type AnimHooks, BoardModel } from '@howdah/board/board/boardModel.svelte';
   import { nextTick, turnTimeLeft } from '@howdah/board/clock';
+  import { logAudio } from '@howdah/board/audioLog';
   import { CountdownClock, findVoicepack } from '@howdah/board/countdown';
   import { onCountdownReady, renderCountdown, stopCountdown } from '@howdah/board/countdownAudio';
   import { nextPerspective, perspectiveFromPref, prefForPerspective, type Perspective } from '@howdah/board/geometry';
@@ -191,6 +192,7 @@
   // and a background tab holds such timers back.
   const countdown = new CountdownClock();
   let countdownEpoch = $state(0);
+  let lastCountdownDiagnostic = '';
   onCountdownReady(() => countdownEpoch++);
 
   /** Which puzzle the board was last turned for. */
@@ -341,10 +343,11 @@
     );
     const key = side && clock?.running === side ? `${view?.phase}|${view?.ply}|${side}` : null;
     const at = performance.now();
+    const timeLeft = clock ? turnTimeLeft(clock, at - receivedAt) : null;
     const plan = countdown.update({
       now: at,
       key,
-      timeLeft: clock ? turnTimeLeft(clock, at - receivedAt) : null,
+      timeLeft,
       durationsMs: voice.durationsMs,
       offsetMs: settings.audioCountdownOffsetMs,
       enabled: settings.audioCountdown,
@@ -354,6 +357,17 @@
     // is stopped when this effect re-runs: that would cut the word off
     // on every view.
     void countdownEpoch;
+    // Log eligibility changes even when there is no plan, without adding
+    // new reactive dependencies or reporting every clock sample.
+    untrack(() => {
+      const diagnostic = `enabled=${settings.audioCountdown}, voice=${voice.id}, volume=${settings.audioCountdownVolume}%, offset=${settings.audioCountdownOffsetMs} ms, running=${clock?.running ?? '-'}, eligible=${side ?? '-'}, key=${key ?? '-'}, blocked=${blocked}, timeout=${timeout}, gold=${view?.players?.gold.kind ?? '-'}, silver=${view?.players?.silver.kind ?? '-'}, watching=${watch != null}, seat=${watch?.side ?? '-'}`;
+      const planned = plan ? `stop=${plan.stop}, now=${plan.startNow ?? '-'}, upcoming=[${plan.upcoming.map((u) => u.n).join(', ')}]` : 'no plan';
+      const signature = `${diagnostic}, ${planned}`;
+      if (signature !== lastCountdownDiagnostic) {
+        lastCountdownDiagnostic = signature;
+        logAudio(`countdown clock: ${signature}, time left=${timeLeft == null ? '-' : timeLeft.toFixed(0) + ' ms'}`);
+      }
+    });
     if (plan) {
       for (const n of renderCountdown(plan, voice.id, settings.audioCountdownVolume)) countdown.redo(n);
     }

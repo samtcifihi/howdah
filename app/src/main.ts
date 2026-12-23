@@ -1,5 +1,6 @@
 import { mount } from 'svelte';
 import { sharedAudio } from '@howdah/board/sound';
+import { logAudio } from '@howdah/board/audioLog';
 import App from './App.svelte';
 import './app.css';
 import { api, isDocked, isGameWindow, session, useSession } from './lib/api';
@@ -13,11 +14,20 @@ import { closeSessionWithPage, inTauri, nameTab } from './lib/windows';
 // Some platforms still require a user gesture; the roots' existing
 // unlockOnInteraction handlers resume it in that case.
 try {
+  logAudio(`startup audio initialization (visibility ${document.visibilityState})`);
   const audio = sharedAudio();
-  if (audio?.state === 'suspended') audio.resume().catch(() => {});
+  if (audio?.state === 'suspended') {
+    logAudio('context resume requested: startup');
+    audio.resume().then(
+      () => logAudio(`context resume resolved: startup (state ${audio.state}, audio time ${audio.currentTime.toFixed(3)} s)`),
+      (e) => logAudio(`context resume failed: startup: ${String(e)}`),
+    );
+  }
 } catch (e) {
+  logAudio(`startup audio initialization failed: ${String(e)}`);
   console.warn("couldn't initialize audio:", e);
 }
+document.addEventListener('visibilitychange', () => logAudio(`visibility: ${document.visibilityState}`));
 
 // Before the first paint, so a dark window doesn't flash light.
 setAppearance(settings.appearance);

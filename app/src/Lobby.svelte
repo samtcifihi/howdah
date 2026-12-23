@@ -47,6 +47,7 @@
     savePref,
   } from './lib/gameroom/store.svelte';
   import HelpDialog from './lib/HelpDialog.svelte';
+  import AudioLog from './lib/AudioLog.svelte';
   import HomeScreen from './lib/HomeScreen.svelte';
   import Icon, { type IconName } from './lib/Icon.svelte';
   import { type ListedWindow, listWindow } from './lib/lobbyWindows';
@@ -72,7 +73,7 @@
   import './lobby.css';
 
   /** The panel shown: `home`, `puzzles`, `games`, `gameroom`, `gameroom:<panel>`, `tests`,
-   * `test:<id>`, `board:<session>`, `engines`, `settings` or `help`. */
+   * `test:<id>`, `audio-log`, `board:<session>`, `engines`, `settings` or `help`. */
   let selected = $state(pref('lobby.panel') || 'home');
   let collapsed = $state(pref('lobby.sidebar') === 'collapsed');
 
@@ -154,7 +155,7 @@
     if (key.startsWith('test:')) return testsOpen.includes(key.slice(5));
     if (key.startsWith('board:')) return games.docked.includes(Number(key.slice(6)));
     if (key === 'puzzles') return puzzlesOpen;
-    return ['home', 'games', 'gameroom', 'tests', 'engines', 'settings', 'help'].includes(key);
+    return ['home', 'games', 'gameroom', 'tests', 'audio-log', 'engines', 'settings', 'help'].includes(key);
   }
 
   function openPuzzles() {
@@ -586,6 +587,7 @@
     ...gameroomOpen.map((p) => `gameroom:${p}`),
     'tests',
     ...testsOpen.map((id) => `test:${id}`),
+    'audio-log',
     ...listed.filter(isDockedBoard).map((w) => `board:${w.id}`),
     'engines',
     'settings',
@@ -645,6 +647,7 @@
       offline: gameroom.user === null,
     },
     { id: 'tests', label: 'Engine tests', icon: 'flask', badge: tourney.playing, badgeTitle: 'Test games playing now' },
+    { id: 'audio-log', label: 'Audio log', icon: 'sound', badge: 0, badgeTitle: '' },
   ]);
 
   const tools: { id: string; label: string; icon: IconName }[] = [
@@ -887,6 +890,8 @@
           {#key panel}<GameroomPanel {panel} onClose={() => closeGameroomPanel(panel)} />{/key}
         {:else if selected === 'tests'}
           <TestsScreen {engines} onOpenTest={openTest} />
+        {:else if selected === 'audio-log'}
+          <AudioLog />
         {:else if selected.startsWith('test:')}
           {@const id = selected.slice(5)}
           {#key id}
