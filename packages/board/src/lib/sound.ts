@@ -89,6 +89,7 @@ const playing = new Set<AudioBufferSourceNode>();
 // again (tested: the shared node alone doesn't help).
 let output: GainNode | null = null;
 let keepAlive: AudioBufferSourceNode | null = null;
+let keepAliveEnabled = true;
 
 export function isMuted() {
   return muted;
@@ -114,6 +115,48 @@ export function setVolume(percent: number) {
   if (output) output.gain.value = gain;
 }
 
+/** Temporary diagnostic control for the silent loop. It does not close,
+ * suspend, resume, or create the audio context, and does not touch its bus
+ * or any ordinary/countdown sources. */
+export function setAudioKeepAlive(enabled: boolean) {
+  if (keepAliveEnabled !== enabled) {
+    logAudio(`silent keep-alive toggle: ${enabled ? 'on' : 'off'}`);
+  }
+  keepAliveEnabled = enabled;
+  syncKeepAlive();
+}
+
+function syncKeepAlive() {
+  const ctx = context;
+  if (!ctx || !output) return;
+  if (!keepAliveEnabled) {
+    if (!keepAlive) return;
+    const source = keepAlive;
+    keepAlive = null;
+    try {
+      source.stop();
+    } catch (e) {
+      logAudio(`silent keep-alive stop failed: ${String(e)}`);
+    }
+    source.disconnect();
+    logAudio(`silent keep-alive loop stopped (context ${ctx.state}, audio time ${ctx.currentTime.toFixed(3)} s)`);
+    return;
+  }
+  if (keepAlive) return;
+  const source = ctx.createBufferSource();
+  source.buffer = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+  source.loop = true;
+  source.connect(output);
+  try {
+    source.start();
+    keepAlive = source;
+    logAudio(`silent keep-alive loop started (context ${ctx.state}, audio time ${ctx.currentTime.toFixed(3)} s)`);
+  } catch (e) {
+    source.disconnect();
+    logAudio(`silent keep-alive start failed: ${String(e)}`);
+  }
+}
+
 /** Creates the audio context and decodes every sound. Safe to call repeatedly. */
 function init(): AudioContext | null {
   if (context) return context;
@@ -127,12 +170,8 @@ function init(): AudioContext | null {
   output = context.createGain();
   output.gain.value = gain;
   output.connect(context.destination);
-  keepAlive = context.createBufferSource();
-  keepAlive.buffer = context.createBuffer(1, context.sampleRate, context.sampleRate);
-  keepAlive.loop = true;
-  keepAlive.connect(output);
-  keepAlive.start();
-  logAudio('silent keep-alive loop started');
+  if (!keepAliveEnabled) logAudio('silent keep-alive loop disabled at startup (debug setting)');
+  syncKeepAlive();
   decodeAll();
   return context;
 }

@@ -1,5 +1,5 @@
 import { mount } from 'svelte';
-import { sharedAudio } from '@howdah/board/sound';
+import { setAudioKeepAlive, sharedAudio } from '@howdah/board/sound';
 import { logAudio } from '@howdah/board/audioLog';
 import App from './App.svelte';
 import './app.css';
@@ -15,6 +15,7 @@ import { closeSessionWithPage, inTauri, nameTab } from './lib/windows';
 // unlockOnInteraction handlers resume it in that case.
 try {
   logAudio(`startup audio initialization (visibility ${document.visibilityState})`);
+  setAudioKeepAlive(settings.debugAudioKeepAlive);
   const audio = sharedAudio();
   if (audio?.state === 'suspended') {
     logAudio('context resume requested: startup');

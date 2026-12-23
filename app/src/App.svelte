@@ -55,6 +55,7 @@
   import { shortcutFor, type ShortcutId } from './lib/shortcuts';
   import {
     play,
+    setAudioKeepAlive,
     setBoardSounds,
     setMuted,
     setThemeSounds,
@@ -379,6 +380,7 @@
   $effect(() => setMuted(!settings.sound || boardSound === 'muted'));
   $effect(() => setBoardSounds(boardSound === 'all'));
   $effect(() => setVolume(settings.volume));
+  $effect(() => setAudioKeepAlive(settings.debugAudioKeepAlive));
   $effect(() => setThemeSounds(theme.sounds ?? {}, theme.soundVariation));
   $effect(() => model.setBaseSpeed(settings.stepMs));
   $effect(() => {

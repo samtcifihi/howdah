@@ -58,7 +58,7 @@
   import RecordDialog from './lib/RecordDialog.svelte';
   import { settings } from './lib/settings.svelte';
   import SettingsPanel from './lib/SettingsPanel.svelte';
-  import { play, setMuted, setVolume, unlockOnInteraction } from '@howdah/board/sound';
+  import { play, setAudioKeepAlive, setMuted, setVolume, unlockOnInteraction } from '@howdah/board/sound';
   import TestFlask from './lib/TestFlask.svelte';
   import TestPanel from './lib/TestPanel.svelte';
   import { spsaProgress } from './lib/spsa';
@@ -238,6 +238,7 @@
   $effect(() => setChatFontSize(settings.chatFontSize));
   $effect(() => setMuted(!settings.sound));
   $effect(() => setVolume(settings.volume));
+  $effect(() => setAudioKeepAlive(settings.debugAudioKeepAlive));
   $effect(() => update.follow(settings.checkForUpdates));
   $effect(() => followBaseUpdates(settings.autoUpdateGames));
 
