@@ -289,7 +289,7 @@
     {#if engines.length === 0}
       <p class="hint">No engines yet. Add any program that speaks AEI.</p>
     {/if}
-    <ul>
+    <ul class="engine-list">
       {#each engines as e (e.id)}
         <li>
           <div class="info">
@@ -312,7 +312,7 @@
     </ul>
     <h3>Engine downloads</h3>
     {#if catalog}
-      <ul>
+      <ul class="engine-list">
         {#each catalog.manifests as m (m.id)}
           {@const label = installLabel(m)}
           <li>
@@ -448,12 +448,12 @@
   .card {
     max-width: 720px;
   }
-  ul {
+  .engine-list {
     list-style: none;
     margin: 0;
     padding: 0;
   }
-  li {
+  .engine-list > li {
     display: flex;
     align-items: center;
     gap: 6px;
