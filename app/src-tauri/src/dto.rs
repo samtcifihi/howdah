@@ -279,6 +279,11 @@ pub struct TakebackView {
 pub struct SessionView {
     /// The puzzle being solved, if the game is one.
     pub puzzle: Option<PuzzleView>,
+    /// Learning from a side's mistakes, while that's open.
+    pub retro: Option<RetroView>,
+    /// How many mistakes gold and silver could learn from by the shown
+    /// analysis; 0 where that isn't offered.
+    pub mistakes: [u32; 2],
     /// The line being shown, one entry per move.
     pub moves: Vec<MoveView>,
     /// Every move of the game tree, in display order.
@@ -787,6 +792,88 @@ pub enum PuzzleStatus {
     Open,
 }
 
+/// Learning from one side's mistakes: the position before each is shown,
+/// and a better move asked for.
+#[derive(Clone, Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RetroView {
+    pub side: Color,
+    pub status: RetroStatus,
+    /// Looking for a move: the engine's lines and evals are kept back.
+    pub solving: bool,
+    /// The node before the mistake, where tries are played.
+    pub position: Option<NodeId>,
+    /// That position is shown.
+    pub at_position: bool,
+    /// The mistake: the move played in the game.
+    pub played: Option<RetroMove>,
+    /// The engine's choice, once it's no longer being looked for.
+    pub choice: Option<RetroMove>,
+    /// The last try, if it was wrong.
+    pub last_try: Option<RetroMove>,
+    /// The last try is wrong only as far as is known: no engine could
+    /// judge it.
+    pub unchecked: bool,
+    /// The engine that judges tries, if there's one.
+    pub engine: Option<String>,
+    /// The side's mistakes done (found, shown or skipped), of how many.
+    pub done: u32,
+    pub total: u32,
+    /// A run over the game is going on, and may find more.
+    pub running: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RetroMove {
+    /// Move number label, e.g. `12s`.
+    pub label: String,
+    pub notation: String,
+    pub steps: Option<LastMoveView>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum RetroStatus {
+    /// Waiting for a better move.
+    Find,
+    /// An engine is judging the move tried.
+    Checking,
+    /// The last try wasn't good enough; try again.
+    Wrong,
+    /// A good move was found.
+    Right,
+    /// The answer was asked for.
+    Shown,
+    /// On a closer look the move played was fine.
+    Fine,
+    /// No mistakes left (or none found).
+    Done,
+}
+
+/// A button of the panel for learning from mistakes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum RetroAction {
+    /// To the next mistake, after one that's done.
+    Next,
+    /// To the next mistake, leaving this one.
+    Skip,
+    /// Shows the engine's choice.
+    Answer,
+    /// Back to the position being solved.
+    Resume,
+    /// Goes through the side's mistakes once more.
+    Again,
+    /// Goes on to the other side's mistakes.
+    OtherSide,
+    Close,
+}
+
 /// What the position editor shows about a position: what keeps it from
 /// starting a game, and the position in both formats.
 #[derive(Clone, Debug, Serialize, TS)]
@@ -860,6 +947,8 @@ pub struct EngineCatalogView {
     pub platform: String,
     pub manifests: Vec<ManifestView>,
     pub suggested: Vec<SuggestedEngine>,
+    /// The engines (by id) whose downloaded files go when they're deleted.
+    pub with_files: Vec<String>,
 }
 
 /// An engine Howdah suggests, by the URL of its newest manifest.
@@ -869,6 +958,8 @@ pub struct EngineCatalogView {
 pub struct SuggestedEngine {
     pub name: String,
     pub url: String,
+    /// Home's first-run card offers it.
+    pub starter: bool,
 }
 
 /// An engine manifest the user added.
@@ -1046,6 +1137,10 @@ pub struct SessionUpdate {
     /// on (a server's moves arriving together).
     pub earlier: Vec<QueuedMove>,
     pub animation: Vec<AnimStep>,
+    /// The pieces `animation` starts from, when the board may be showing
+    /// something else: it goes there first, without sliding (the answer to
+    /// a mistake, asked for from anywhere in the game).
+    pub animation_from: Option<Vec<PieceView>>,
     /// For a live move: how long it took off the clock. Once a later move
     /// waits behind it, the rest of its animation fits into this.
     #[ts(type = "number | null")]
@@ -1722,6 +1817,9 @@ pub struct GameInfoView {
     /// Gold's and silver's time controls: the side's own tag
     /// (`GoldTimeControl`), else the shared `TimeControl`.
     pub time_controls: [Option<String>; 2],
+    /// Whether it's an arimaa.com game, by its `Site`: its server reads a
+    /// time control without a percent as adding nothing to the reserve.
+    pub arimaa_com: bool,
     pub event: Option<String>,
     /// The `Date` tag as written (`2014.01.04`, perhaps with `??`).
     pub date: Option<String>,

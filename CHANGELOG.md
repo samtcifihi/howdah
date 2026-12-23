@@ -7,14 +7,64 @@ young).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-22
+
+### Added
+
+- Learn from mistakes: once a game is analysed, the analysis panel's
+  *Review mistakes* goes through the positions where a side went
+  wrong (its `?` and `??` moves) and asks for a better move, as lichess
+  does. The engine's own choice is right at once; any other move is
+  searched and compared with it, and is right if it's about as good. Try
+  as often as you like, skip a position, or show the answer, then explore
+  from there; the other side's mistakes come after. The engine's lines
+  and evals stay hidden while you look. It uses whichever engine's
+  analysis is shown, and a move that holds up on a closer look isn't
+  counted as a mistake.
+- [Clew](https://github.com/Janzert/arimaa-clew), an AlphaZero-style
+  engine trained by self-play, is offered beside Sharp and OpFor, to
+  install from *Engines*. Its `net` option picks which of its
+  three neural networks it plays with.
+
 ### Changed
 
+- *Home* offers Sharp and Clew to start with when there are no engines.
+  OpFor is still there to download in *Engines*.
+- Deleting an engine always asks first, with a Cancel button, and says
+  whether its files go too.
+- An engine's settings page says when it has unsaved changes, and its
+  Save button stays in view however many options there are. Changes left
+  unsaved by going to another page are still there on coming back.
+- An engine with an option that changes which engine it is in effect,
+  such as the neural network it plays with, can say so when the option is
+  set (AEI's `id`), and Howdah then keeps each one's analysis apart.
+- A time control of two fields (`2m/5m`) adds all of the unused move
+  time to the reserve, as arimaa.com's published match rules say,
+  except in arimaa.com's own games: its server adds none for those, and
+  their clocks and descriptions still say so. Howdah has read them all
+  as adding none since 0.8.0, so a game or test spec saved by those
+  versions with two fields now reads as 100%.
+- An engine installed from a manifest is started in the directory its
+  download was unpacked into, as the manifest format says, rather than
+  the program's own, so a manifest's arguments can name files that come
+  with it.
+- The percent is always written out (`2m/5m/100`, `2m/5m/0`) in games
+  Howdah saves and tests it makes. Creating a game on arimaa.com, or
+  inviting a player to one, always sends it too, so the server plays the
+  time control as Howdah describes it.
 - A finished game shown beside the chat room stays on its final
   position, with its result, until it's hidden, rather than going as
   soon as arimaa.com stops listing it.
 - The chat room's people all open their player pages, including those
   in the chat room only and not logged in to the gameroom. Howdah finds
   them by name in the game database, or else on arimaa.com.
+- An engine test's panel opens and switches modes at once for a pool of
+  many engines and games, which took seconds.
+
+### Fixed
+
+- Replaying the last move is no longer cut short when something else
+  about the game changes just as it starts.
 
 ## [0.12.0] - 2026-12-18
 
@@ -1133,7 +1183,8 @@ Gatekeeper.
 - Keeps playing through network drops and sleep, and resumes games in
   progress.
 
-[Unreleased]: https://github.com/Janzert/howdah/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/Janzert/howdah/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/Janzert/howdah/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/Janzert/howdah/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/Janzert/howdah/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/Janzert/howdah/compare/v0.9.0...v0.10.0

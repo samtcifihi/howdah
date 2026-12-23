@@ -44,6 +44,40 @@ test('setup swap with the real mouse, then a dragged route', async ({ page }) =>
   await toMove(page, 'silver');
 });
 
+test('turning through all three views keeps input and notation aligned', async ({ page }) => {
+  await freshGame(page);
+  await expect(page.getByRole('button', { name: "Gold's view", exact: true })).toBeVisible();
+  await page.keyboard.press('f');
+  await expect(page.getByRole('button', { name: "Silver's view", exact: true })).toBeVisible();
+  await page.keyboard.press('f');
+  await expect(page.getByRole('button', { name: 'Neutral view', exact: true })).toBeVisible();
+
+  const a1 = await page.evaluate(() => window.__arimaa!.squareCenter('a1'));
+  const a8 = await page.evaluate(() => window.__arimaa!.squareCenter('a8'));
+  const h1 = await page.evaluate(() => window.__arimaa!.squareCenter('h1'));
+  expect(a1.x).toBeLessThan(a8.x);
+  expect(a1.y).toBeCloseTo(a8.y);
+  expect(a1.y).toBeLessThan(h1.y);
+  expect(a1.x).toBeCloseTo(h1.x);
+
+  await page.evaluate(async () => {
+    const a = window.__arimaa!;
+    await a.api.commitSetup();
+    await a.api.commitSetup();
+    await a.idle();
+    await a.drag('e2', 'e5', ['e3', 'e4']);
+  });
+  await expect(board(page).getByRole('img', { name: 'gold camel e5' })).toBeVisible();
+  expect(await page.evaluate(() => window.__arimaa!.state()!.turn!.steps.map((s) => s.notation))).toEqual([
+    'Me2n',
+    'Me3n',
+    'Me4n',
+  ]);
+
+  await page.getByRole('button', { name: 'Neutral view', exact: true }).click();
+  await expect(page.getByRole('button', { name: "Gold's view", exact: true })).toBeVisible();
+});
+
 test('an unreachable drop shows an error and puts the piece back', async ({ page }) => {
   await freshGame(page);
   await page.evaluate(async () => {
@@ -73,6 +107,7 @@ test('engine vs engine match plays moves', async ({ page }) => {
       }),
     engineId,
   );
+  await expect(page.getByRole('button', { name: 'Neutral view', exact: true })).toBeVisible();
   await expect
     .poll(() => page.evaluate(() => window.__arimaa!.state()!.moves.length), { timeout: 15_000 })
     .toBeGreaterThanOrEqual(6);
@@ -279,7 +314,7 @@ test('? opens and closes the keyboard help; k and j step through moves', async (
   const help = page.getByRole('dialog', { name: 'Keyboard and mouse' });
   await page.keyboard.press('?');
   await expect(help).toBeVisible();
-  await expect(help.getByText('Flip the board')).toBeVisible();
+  await expect(help.getByText('Turn the board: gold, silver, neutral')).toBeVisible();
   // Keys meant for the board do nothing while the help is open.
   const ply = () => page.evaluate(() => window.__arimaa!.state()!.ply);
   const before = await ply();

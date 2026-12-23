@@ -24,6 +24,7 @@
   import type { AnalysisLine } from './bindings/AnalysisLine';
   import type { AnalysisMode } from './bindings/AnalysisMode';
   import type { AnalysisView } from './bindings/AnalysisView';
+  import type { Color } from './bindings/Color';
   import type { EngineOption } from './bindings/EngineOption';
   import type { EngineSpec } from './bindings/EngineSpec';
   import type { PositionView } from './bindings/PositionView';
@@ -60,6 +61,10 @@
     /** Adds the PV up to turn `index` as a line. */
     onAdd: (line: AnalysisLine, index: number) => void;
     preview: (line: AnalysisLine, index: number) => Promise<PositionView>;
+    /** Starts going through the game's mistakes. */
+    onLearn: () => void;
+    /** The side at the bottom of the board, whose mistakes come first. */
+    bottom: Color;
     /** Runs a command, showing its error if it fails. */
     run: (p: Promise<unknown>) => Promise<boolean>;
   }
@@ -79,6 +84,8 @@
     onMode,
     onAdd,
     preview,
+    onLearn,
+    bottom,
     run,
   }: Props = $props();
 
@@ -261,6 +268,17 @@
         onclick={() => run(api.annotateGame())}
         >Add {marks}
         {marks === 1 ? 'mark' : 'marks'}</button
+      >
+    {/if}
+    {#if !view.retro && view.mistakes[0] + view.mistakes[1] > 0}
+      <button
+        class="small"
+        title={perspective === 'neutral'
+          ? 'Look for better moves where Silver (bottom player bar) went wrong (? and ??); then Gold. Turn the board to Gold’s view to start with Gold.'
+          : bottom === 'gold'
+            ? 'Look for better moves where Gold, at the bottom of the board, went wrong (? and ??); then Silver. Flip the board to start with Silver.'
+            : 'Look for better moves where Silver, at the bottom of the board, went wrong (? and ??); then Gold. Flip the board to start with Gold.'}
+        onclick={onLearn}>Review mistakes</button
       >
     {/if}
   </div>
@@ -509,11 +527,13 @@
   }
   .status-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
   }
   .status-row .status {
-    flex: 1;
+    /* Buttons that don't leave it room to read go under it. */
+    flex: 1 1 11em;
     min-width: 0;
   }
   /* The engine's line before the shown move: one line, cut off at the

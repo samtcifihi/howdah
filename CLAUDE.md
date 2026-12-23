@@ -56,9 +56,12 @@ plans the engine test and tournament runner.
     game, by its `Site`) rounds the addition up to a second, as the archive's
     game logs show, and `Exact` (games played here: matches, engine
     games) to the millisecond. A reserve over the limit is left as it
-    is, and a time control of two fields (`2/2`) has a percent of 0, as
-    arimaa.com reads it (written back without the percent; 100 is
-    written out). The minute is for
+    is. A percent left out is 100, as the match rules say, but
+    arimaa.com's server adds nothing for two fields (`2/2`): its games
+    are read with `parse_arimaa_com` (the frontend's `arimaaCom`
+    argument; `GameInfoView.arimaaCom` by the `Site`), and
+    `Lobby::new_game` and `invite` send `explicit_percent`'s text. The
+    percent is always written back. The minute is for
     humans: `with_setup_minimum` changes it (engine-only games use zero,
     the plain move time, with the same reserve rule). It isn't in the
     time control's text; records name it in a `SetupMinimum` tag
@@ -657,6 +660,14 @@ plans the engine test and tournament runner.
       A node keeps the line from the most search (`more_search`: nodes,
       then depth, then time, as `howdah-db`'s merge does). `judge_move` marks moves
       from the evals around them; `annotate_game` adds the marks to the game.
+      `session/retro.rs` is "Learn from your mistakes" (design in
+      `docs/MISTAKES.md`): `Retro` holds the side, the mistake being
+      solved and what's done; `check_retro_move` judges a move played at
+      it, through timed searches (`Probe`, on `AnalysisTarget.probe`)
+      whose results come back by `retro_searched` and never go to the
+      frontend. While `concealed`, the view leaves out the shown and
+      prior lines, and `retro_hidden` every variation and engine line in
+      the move list.
       No analysis while the user plays an online game
       (`Session::plays_online`): `set_analysis` refuses an engine,
       `start_match` turns it off, and `SessionView.analysisAllowed`
@@ -827,7 +838,7 @@ plans the engine test and tournament runner.
   - `engine_install.rs`: engine manifests (`howdah_aei::manifest`; plan
     in `docs/ENGINES.md`). `EngineCatalog` keeps the added manifests and
     where each came from in `engine-manifests.json` (config dir) and
-    suggests `SUGGESTED` (Sharp's and OpFor's GitHub
+    suggests `SUGGESTED` (Sharp's, OpFor's and Clew's GitHub
     `releases/latest/download/engine.json`). `install` fetches this
     platform's file (https only, redirects included, size-capped),
     checks its SHA-256, unpacks a bare file, `zip` or `tar.gz` into a
@@ -897,7 +908,7 @@ plans the engine test and tournament runner.
     nodes not looked up yet (`take_eval_lookups`) into
     `Session::merge_stored_eval`, sending `game://changed` when that
     adds something. Lines are kept under the engine's author
-    (`engine_author`: its `id name` and `id version`, or the installed
+    (`engine_author`: its latest `id name` and `id version`, or the installed
     release's version when it gives none), which the analysis actor
     reports in `ActorEvent::Started` and the session keeps by engine id
     (`engine_authors`); the database's `local_engines` table remembers
@@ -1216,6 +1227,11 @@ plans the engine test and tournament runner.
     the status (`puzzleStatus`), Try again, Hint, Show answer and Next
     puzzle. App plays win or illegal as the status changes, keeps the
     game-end dialog away, and turns the board to the solver.
+  - `RetroPanel.svelte` (words in `lib/retro.ts`), in the same place, is
+    learning from mistakes (`SessionView.retro`), started from the
+    analysis panel. App hides the analysis, explorer and engine panels
+    while `retro.solving`, and draws the move played in red
+    (`Board`'s `mistakeMove`).
   - `lib/devBridge.ts`: in dev outside Tauri (`main.ts` checks), `mockIPC`
     forwards every `invoke` to the dev bridge (Vite proxies `/bridge`) and
     replays its event stream as Tauri events.
@@ -1702,8 +1718,9 @@ plans the engine test and tournament runner.
     from `app.css`'s `dialog` rule; each component sets only its width.
     `SidePicker.svelte` is the Random/Gold/Silver toggle (arimaa.com's New
     game and Bots). `EngineStarter.svelte` is Home's first-run card: with
-    no engine but the bundled test engine, one Download button for all the
-    catalog's suggested engines (Sharp and OpFor), installed one after
+    no engine but the bundled test engine, one Download button for the
+    catalog's suggested engines marked `starter` (Sharp and Clew; OpFor is
+    on the Engines page only), installed one after
     another. `boardTitle`
     (`lib/windowList.ts`) names a board without players ("Analysis
     board", "Game record", "New board"); the lobby's list shows a loading

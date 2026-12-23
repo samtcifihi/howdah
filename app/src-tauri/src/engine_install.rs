@@ -17,11 +17,13 @@ use crate::dto::{
 };
 use crate::engines::EngineRegistry;
 
-/// Manifests offered before the user adds any: the engines Howdah was made
-/// with, at the address of their newest release's manifest.
-pub const SUGGESTED: &[(&str, &str)] = &[
-    ("Sharp", "https://github.com/Janzert/arimaasharp/releases/latest/download/engine.json"),
-    ("OpFor", "https://github.com/Janzert/OpFor/releases/latest/download/engine.json"),
+/// Manifests offered before the user adds any, at the address of their
+/// newest release's manifest, and whether Home's first-run card offers the
+/// engine too (the Engines page offers them all).
+pub const SUGGESTED: &[(&str, &str, bool)] = &[
+    ("Sharp", "https://github.com/Janzert/arimaasharp/releases/latest/download/engine.json", true),
+    ("Clew", "https://github.com/Janzert/arimaa-clew/releases/latest/download/engine.json", true),
+    ("OpFor", "https://github.com/Janzert/OpFor/releases/latest/download/engine.json", false),
 ];
 
 /// Largest manifest and engine file fetched.
@@ -56,17 +58,20 @@ impl EngineCatalog {
         EngineCatalog { path, root, entries, http: None }
     }
 
+    /// The directory [`Self::remove_files`] would delete with `engine`.
+    fn own_files(&self, engine: &EngineSpec, remaining: &[EngineSpec]) -> Option<PathBuf> {
+        let i = engine.installed.as_ref()?;
+        let dir = self.root.join(dir_name(&i.manifest)).join(dir_name(&i.version));
+        let inside = |e: &EngineSpec| Path::new(&e.program).starts_with(&dir);
+        (inside(engine) && !remaining.iter().any(inside) && dir.exists()).then_some(dir)
+    }
+
     /// Deletes the files installed for `engine` (its version's directory),
     /// unless one of the `remaining` engines still runs from there. Engines
     /// not installed from a manifest, or whose program lies elsewhere, are
     /// left alone.
     pub fn remove_files(&self, engine: &EngineSpec, remaining: &[EngineSpec]) -> Result<(), ApiError> {
-        let Some(i) = &engine.installed else { return Ok(()) };
-        let dir = self.root.join(dir_name(&i.manifest)).join(dir_name(&i.version));
-        let inside = |e: &EngineSpec| Path::new(&e.program).starts_with(&dir);
-        if !inside(engine) || remaining.iter().any(inside) || !dir.exists() {
-            return Ok(());
-        }
+        let Some(dir) = self.own_files(engine, remaining) else { return Ok(()) };
         std::fs::remove_dir_all(&dir)
             .map_err(|e| ApiError::state(format!("couldn't delete {}: {e}", dir.display())))?;
         // The manifest's directory too, once no version is left in it.
@@ -82,10 +87,18 @@ impl EngineCatalog {
         let manifests: Vec<ManifestView> = self.entries.iter().map(|e| manifest_view(e, engines)).collect();
         let suggested = SUGGESTED
             .iter()
-            .filter(|(_, url)| !self.entries.iter().any(|e| e.source.as_deref() == Some(*url)))
-            .map(|(name, url)| SuggestedEngine { name: name.to_string(), url: url.to_string() })
+            .filter(|(_, url, _)| !self.entries.iter().any(|e| e.source.as_deref() == Some(*url)))
+            .map(|&(name, url, starter)| SuggestedEngine { name: name.into(), url: url.into(), starter })
             .collect();
-        EngineCatalogView { platform: platform(), manifests, suggested }
+        let with_files = engines
+            .iter()
+            .filter(|e| {
+                let others: Vec<_> = engines.iter().filter(|o| o.id != e.id).cloned().collect();
+                self.own_files(e, &others).is_some()
+            })
+            .map(|e| e.id.clone())
+            .collect();
+        EngineCatalogView { platform: platform(), manifests, suggested, with_files }
     }
 
     fn manifest(&self, id: &str) -> Result<&Entry, ApiError> {
@@ -247,12 +260,12 @@ pub async fn install(
     let bytes = fetch(&http, &download.url, MAX_DOWNLOAD_BYTES).await?;
     // Unpacking writes many files; keep it off the async threads.
     let dir = version_dir(&root, &manifest);
-    let download2 = download.clone();
-    let program = tokio::task::spawn_blocking(move || unpack_verified(&bytes, &download2, &dir))
+    let (dir2, download2) = (dir.clone(), download.clone());
+    let program = tokio::task::spawn_blocking(move || unpack_verified(&bytes, &download2, &dir2))
         .await
         .map_err(|e| ApiError::state(format!("installing stopped: {e}")))??;
     let mut registry = lock(registry);
-    register(&mut registry, &manifest, &download, &program)
+    register(&mut registry, &manifest, &download, &dir, &program)
 }
 
 /// `<root>/<id>/<version>`, with both made safe as directory names.
@@ -273,11 +286,13 @@ fn dir_name(s: &str) -> String {
 /// (keeping its id, name and options). A new engine takes the options of
 /// the newest one installed from the same manifest, and is named with its
 /// version appended if another engine has the manifest's name; the user
-/// can rename it.
+/// can rename it. It's started in `dir`, where its download was unpacked,
+/// as the manifest format says, so its arguments can name files there.
 fn register(
     registry: &mut EngineRegistry,
     manifest: &Manifest,
     download: &Download,
+    dir: &Path,
     program: &Path,
 ) -> Result<EngineSpec, ApiError> {
     let installed = InstalledFrom { manifest: manifest.id.clone(), version: manifest.version.clone() };
@@ -296,7 +311,7 @@ fn register(
         name,
         program: program.display().to_string(),
         args: manifest.args_for(download).to_vec(),
-        working_dir: program.parent().map(|d| d.display().to_string()),
+        working_dir: Some(dir.display().to_string()),
         options: same.or(earlier).map(|e| e.options.clone()).unwrap_or_default(),
         installed: Some(installed),
     };
@@ -622,18 +637,29 @@ mod tests {
         let mut registry = EngineRegistry::load(tmp.path().join("engines.json"));
         let m1 = manifest("1.0");
         let d = m1.download().unwrap().clone();
-        let first = register(&mut registry, &m1, &d, &tmp.path().join("bot/1.0/bot")).unwrap();
+        let first =
+            register(&mut registry, &m1, &d, &tmp.path().join("bot/1.0"), &tmp.path().join("bot/1.0/x/bot"))
+                .unwrap();
         assert_eq!((first.name.as_str(), &first.args[..]), ("Bot", &["aei".to_string()][..]));
         assert_eq!(first.working_dir.as_deref(), Some(tmp.path().join("bot/1.0").to_str().unwrap()));
         // The user sets an option; a reinstall of 1.0 keeps the entry.
         let mut edited = first.clone();
         edited.options = vec![crate::dto::EngineOption { name: "hash".into(), value: "64".into() }];
         registry.save(edited).unwrap();
-        let again = register(&mut registry, &m1, &d, &tmp.path().join("bot/1.0/bot")).unwrap();
+        let again =
+            register(&mut registry, &m1, &d, &tmp.path().join("bot/1.0"), &tmp.path().join("bot/1.0/x/bot"))
+                .unwrap();
         assert_eq!((again.id.as_str(), again.options.len()), (first.id.as_str(), 1));
         assert_eq!(registry.list().len(), 1);
         // 2.0 is added beside it, named apart, with the same options.
-        let second = register(&mut registry, &manifest("2.0"), &d, &tmp.path().join("bot/2.0/bot")).unwrap();
+        let second = register(
+            &mut registry,
+            &manifest("2.0"),
+            &d,
+            &tmp.path().join("bot/2.0"),
+            &tmp.path().join("bot/2.0/x/bot"),
+        )
+        .unwrap();
         assert_ne!(second.id, first.id);
         assert_eq!(second.name, "Bot 2.0");
         assert_eq!(second.options.len(), 1);
@@ -646,10 +672,19 @@ mod tests {
         let mut registry = EngineRegistry::load(tmp.path().join("engines.json"));
         let m1 = manifest("1.0");
         let d = m1.download().unwrap().clone();
-        let mut first = register(&mut registry, &m1, &d, &tmp.path().join("bot/1.0/bot")).unwrap();
+        let mut first =
+            register(&mut registry, &m1, &d, &tmp.path().join("bot/1.0"), &tmp.path().join("bot/1.0/x/bot"))
+                .unwrap();
         first.name = "Old bot".into();
         registry.save(first).unwrap();
-        let second = register(&mut registry, &manifest("2.0"), &d, &tmp.path().join("bot/2.0/bot")).unwrap();
+        let second = register(
+            &mut registry,
+            &manifest("2.0"),
+            &d,
+            &tmp.path().join("bot/2.0"),
+            &tmp.path().join("bot/2.0/x/bot"),
+        )
+        .unwrap();
         assert_eq!(second.name, "Bot");
     }
 
@@ -671,6 +706,10 @@ mod tests {
             std::fs::create_dir_all(dir(v)).unwrap();
             std::fs::write(dir(v).join("bot"), "").unwrap();
         }
+        // The view says whose files would go: not a program from elsewhere.
+        let mut outside = engine("3.0");
+        outside.program = tmp.path().join("bot").display().to_string();
+        assert_eq!(catalog.view(&[engine("1.0"), engine("2.0"), outside]).with_files, ["1.0", "2.0"]);
         // Another entry still runs 1.0 from there: kept.
         catalog.remove_files(&engine("1.0"), &[engine("1.0")]).unwrap();
         assert!(dir("1.0").exists());

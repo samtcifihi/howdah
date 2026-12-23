@@ -59,6 +59,8 @@ game archive offline. It runs on Windows, Linux and macOS.
   stopped. It marks the doubtful moves and the mistakes with the line the
   engine prefers, and draws the evaluation through the game as a graph
   under the board; click the graph to go to a move.
+- *Review mistakes* takes you back to the positions where a side went
+  wrong and asks for a better move, with an engine to judge your tries.
 - What an engine finds is kept by position, so it shows again in any
   game reaching that position without the engine running.
 
@@ -88,10 +90,11 @@ game archive offline. It runs on Windows, Linux and macOS.
 **Engines**
 
 - Play against an engine, or watch two engines play each other.
-- [Sharp](https://github.com/Janzert/arimaasharp) and
-  [OpFor](https://github.com/Janzert/OpFor) can be installed from the
-  Engines panel with a click, and kept up to date there. Any other
-  engine that speaks [AEI](https://github.com/Janzert/AEI) can be added
+- [Sharp](https://github.com/Janzert/arimaasharp),
+  [OpFor](https://github.com/Janzert/OpFor) and
+  [Clew](https://github.com/Janzert/arimaa-clew), a neural network
+  engine with a choice of nets, can be installed from the Engines panel
+  with a click, and kept up to date there. Any other engine that speaks [AEI](https://github.com/Janzert/AEI) can be added
   by its program path or a manifest.
 - Set an engine's options for every game, for one game, or for analysis.
 
@@ -156,7 +159,7 @@ has new versions, and [CHANGELOG.md](CHANGELOG.md) what changed.
 
 - **arimaa.com:** click *arimaa.com* in the sidebar and log in with your
   gameroom account to play, watch, chat or start games.
-- **Play an engine:** install Sharp and OpFor from *Home* (or from
+- **Play an engine:** install Sharp and Clew from *Home* (or any engine from
   *Engines*), then start a *New game* with an engine on one side.
 - **Analyse:** on a board, turn on *Analysis* and pick an engine. It
   follows the position as you step through the game. *Analysis board*
@@ -194,8 +197,33 @@ plus `sudo dnf group install c-development`.
 The app itself only strictly needs `libwebkit2gtk-4.1-dev` and a C
 toolchain; the rest are for bundling.
 
-**Windows**: Microsoft C++ Build Tools ("Desktop development with C++")
-and WebView2, which ships with Windows 10/11.
+**Windows**
+
+In PowerShell, with [winget](https://learn.microsoft.com/windows/package-manager/winget/)
+(included in Windows 11 and current Windows 10):
+
+```powershell
+winget install --id Microsoft.VisualStudio.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+winget install --id Rustlang.Rustup
+winget install --id OpenJS.NodeJS.LTS
+```
+
+The first is the Microsoft C++ Build Tools with "Desktop development with
+C++", which includes the Windows SDK. It's a download of several GB and
+asks for administrator rights. If you have Visual Studio with that
+workload, skip it. Open a new terminal afterwards so that `cargo` and
+`npm` are on the `PATH`.
+
+Rust must use the MSVC toolchain, which is rustup's default; if yours is
+set to the GNU one, run `rustup default stable-msvc`.
+
+The app also needs the WebView2 runtime, which comes with Windows 11 and
+current Windows 10. If it's missing:
+`winget install --id Microsoft.EdgeWebView2Runtime`.
+
+Building the MSI installer needs Windows' VBSCRIPT optional feature,
+which is normally on. If the build stops with `failed to run light.exe`,
+turn it on in Settings, under Optional features.
 
 **macOS**: Xcode Command Line Tools (`xcode-select --install`).
 

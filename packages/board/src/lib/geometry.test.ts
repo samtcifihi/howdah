@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   SQ,
+  bottomSide,
   displayRows,
   edgeLabels,
   homeEdge,
@@ -10,6 +11,7 @@ import {
   squareAt,
   squareName,
   squareXY,
+  topSide,
   type Perspective,
 } from './geometry';
 
@@ -63,6 +65,12 @@ describe('orientation', () => {
     expect(homeEdge('silver', 'silver')).toBe('bottom');
     expect(homeEdge('gold', 'neutral')).toBe('left');
     expect(homeEdge('silver', 'neutral')).toBe('right');
+  });
+
+  it('assigns player bars consistently in all views', () => {
+    expect([topSide('gold'), bottomSide('gold')]).toEqual(['silver', 'gold']);
+    expect([topSide('silver'), bottomSide('silver')]).toEqual(['gold', 'silver']);
+    expect([topSide('neutral'), bottomSide('neutral')]).toEqual(['gold', 'silver']);
   });
 
   it('labels the edges that the files and ranks run along', () => {

@@ -8,7 +8,7 @@ export const rankOf = (sq: Square) => Math.floor(sq / 8);
 
 /** Which way the board is turned for the person looking at the screen.
  * `gold`: gold's home rank along the bottom (a1 at the lower left).
- * `silver`: silver's home rank along the bottom (a8 at the lower left).
+ * `silver`: silver's home rank along the bottom (h8 at the lower left).
  * `neutral`: gold's home rank along the left and silver's along the
  * right (a1 at the upper left, h8 at the lower right). */
 export type Perspective = 'gold' | 'silver' | 'neutral';
@@ -35,6 +35,11 @@ export function homeEdge(color: 'gold' | 'silver', perspective: Perspective): Ho
  * top there, by gold's home rank on the left). Engine lists follow this. */
 export function topSide(perspective: Perspective): 'gold' | 'silver' {
   return perspective === 'gold' ? 'silver' : 'gold';
+}
+
+/** The side whose player bar is below the board (silver in neutral). */
+export function bottomSide(perspective: Perspective): 'gold' | 'silver' {
+  return perspective === 'gold' ? 'gold' : 'silver';
 }
 
 /** Labels upright on the left edge (top to bottom) and the bottom edge
