@@ -41,6 +41,12 @@ let activity = false;
 /** While a plan is being applied, words stop and start; the listener
  * hears the result, not each step in between. */
 let rendering = 0;
+/** "Your turn." is about a second. A countdown word closer than this
+ * would talk over it. Words placed further ahead are not sounding yet. */
+const OVERLAP_S = 1.25;
+const MARK_S = 0.02;
+let markers: AudioBufferSourceNode[] = [];
+let silent: AudioBuffer | null = null;
 
 /** Called once a clip finishes decoding, so a countdown that was waiting
  * on it can be placed. */
@@ -48,18 +54,82 @@ export function onCountdownReady(fn: () => void) {
   onReady = fn;
 }
 
-/** Called when countdown words start or stop sounding (a sample of a
- * voice doesn't count). Your-turn yields while this is true. */
+/** Called when a countdown word is sounding, or about to be, close enough
+ * to overlap "Your turn." A sample of a voice doesn't count. */
 export function onCountdownActivity(fn: (busy: boolean) => void) {
   activityListener = fn;
 }
 
+/** Whether a countdown word would talk over "Your turn." right now.
+ * `pendingAt` is each queued word's start on the audio clock. */
+export function countdownWordsOverlap(
+  now: number,
+  audible: boolean,
+  pendingAt: readonly number[],
+  horizonS = OVERLAP_S,
+): boolean {
+  if (audible) return true;
+  return pendingAt.some((when) => when <= now + horizonS);
+}
+
+function silentBuffer(ctx: AudioContext): AudioBuffer {
+  if (!silent || silent.sampleRate !== ctx.sampleRate) {
+    silent = ctx.createBuffer(1, Math.max(1, Math.ceil(ctx.sampleRate * MARK_S)), ctx.sampleRate);
+  }
+  return silent;
+}
+
+function clearMarkers() {
+  for (const marker of markers) {
+    marker.onended = null;
+    try {
+      marker.stop();
+    } catch {
+      /* not started, or already finished */
+    }
+    try {
+      marker.disconnect();
+    } catch {
+      /* a marker is never connected */
+    }
+  }
+  markers = [];
+}
+
 function noteActivity() {
   if (rendering > 0) return;
-  const busy = audible != null || pending.length > 0;
-  if (busy === activity) return;
-  activity = busy;
-  activityListener?.(busy);
+  clearMarkers();
+  const ctx = audible?.source.context ?? pending[0]?.source.context ?? null;
+  const now = ctx?.currentTime ?? 0;
+  const busy = countdownWordsOverlap(
+    now,
+    audible != null,
+    pending.map((p) => p.when),
+  );
+  if (busy !== activity) {
+    activity = busy;
+    activityListener?.(busy);
+  }
+  // Wake on the audio clock as the next word gets close, including in a
+  // background tab, where a timer can be held back but the word is not.
+  if (!ctx) return;
+  const next = pending
+    .map((p) => p.when)
+    .filter((when) => when > now + OVERLAP_S)
+    .sort((a, b) => a - b)[0];
+  if (next == null) return;
+  const marker = ctx.createBufferSource();
+  marker.buffer = silentBuffer(ctx);
+  marker.onended = () => {
+    markers = markers.filter((m) => m !== marker);
+    noteActivity();
+  };
+  try {
+    marker.start(Math.max(ctx.currentTime, next - OVERLAP_S - MARK_S));
+    markers.push(marker);
+  } catch {
+    /* the next plan will look again */
+  }
 }
 
 function masterGain(ctx: AudioContext, volumePercent: number): GainNode {
@@ -88,6 +158,7 @@ function stopPlaying(p: Playing | null) {
 export function stopCountdown() {
   rendering++;
   try {
+    clearMarkers();
     stopPlaying(audible);
     for (const p of [...pending]) stopPlaying(p);
     pending = [];
