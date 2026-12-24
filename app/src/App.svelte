@@ -94,6 +94,7 @@
   import { boardTitle, testGameLabel, waitsOnUser } from './lib/windowList';
   import { type GameNumber, nextGameAfter } from './lib/tests';
   import { askLobby, lobbyKey, onBoardAttention } from './lib/frames';
+  import { watchWindowFocus } from './lib/windowFocus';
   import Icon, { type IconName } from './lib/Icon.svelte';
   import type { NodeId } from './lib/bindings/NodeId';
   import { type BoardLoading, followBoardLoading, readBoardLoading } from './lib/boardLoading';
@@ -546,18 +547,9 @@
 
   onMount(() => {
     unlockOnInteraction();
-    const syncAttended = () => (attended = document.hasFocus());
     let stopAttention = () => {};
     if (isDocked) onBoardAttention((present) => (attended = present));
-    else {
-      window.addEventListener('focus', syncAttended);
-      window.addEventListener('blur', syncAttended);
-      syncAttended();
-      stopAttention = () => {
-        window.removeEventListener('focus', syncAttended);
-        window.removeEventListener('blur', syncAttended);
-      };
-    }
+    else stopAttention = watchWindowFocus((focused) => (attended = focused));
     // The first watch is the game this window opened onto, not a change.
     let watchSeen = false;
     const unlisten = on('game://changed', (u) => {

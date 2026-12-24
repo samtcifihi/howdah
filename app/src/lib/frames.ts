@@ -51,9 +51,9 @@ type ToFrame =
   | { howdah: 'event'; name: string; payload: unknown }
   /** The lobby's close button: run the close question, then `close`. */
   | { howdah: 'requestClose' }
-  /** Whether this board is the panel showing, and whether the lobby's own
-   * document has focus (an iframe holding focus reports that itself). */
-  | { howdah: 'attention'; selected: boolean; parentFocused: boolean };
+  /** Whether this board is the panel showing, and whether the Howdah
+   * window (not this frame) is the one in front. */
+  | { howdah: 'attention'; selected: boolean; windowFocused: boolean };
 
 const mine = (e: MessageEvent) => e.origin === location.origin;
 
@@ -64,15 +64,13 @@ const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: unk
 let onRequestClose: (() => void) | null = null;
 let onAttention: ((present: boolean) => void) | null = null;
 let boardSelected = false;
-let parentFocused = false;
+let windowFocused = false;
 
 function boardPresent(): boolean {
   // The user is at this board when its panel is showing and the Howdah
-  // window is in front: either the lobby's chrome has focus, or this
-  // frame does. `parentFocused` is false in both the second case and
-  // when the window itself is in the background; the frame's own focus
-  // tells those apart.
-  return boardSelected && (parentFocused || document.hasFocus());
+  // window is in front. The frame's own focus is not that: it stays set
+  // when the user has switched to another program.
+  return boardSelected && windowFocused;
 }
 
 function emitAttention() {
@@ -117,7 +115,7 @@ export function installFrameRelay() {
       else post({ howdah: 'request', request: { kind: 'close' } });
     } else if (m?.howdah === 'attention') {
       boardSelected = m.selected;
-      parentFocused = m.parentFocused;
+      windowFocused = m.windowFocused;
       emitAttention();
     }
   });
@@ -137,16 +135,16 @@ export function onCloseRequest(handler: () => void) {
 }
 
 /** In a docked board, told when the user is looking at this board: its
- * panel is the one showing and the Howdah window is focused. */
+ * panel is the one showing and the Howdah window is in front. */
 export function onBoardAttention(handler: (present: boolean) => void) {
   onAttention = handler;
   emitAttention();
 }
 
 /** In the lobby: tells a docked board whether it is the panel showing
- * and whether the lobby's document (not the board's frame) has focus. */
-export function postBoardAttention(frame: HTMLIFrameElement, selected: boolean, parentFocused: boolean) {
-  frame.contentWindow?.postMessage({ howdah: 'attention', selected, parentFocused } satisfies ToFrame, location.origin);
+ * and whether the Howdah window is the one in front. */
+export function postBoardAttention(frame: HTMLIFrameElement, selected: boolean, windowFocused: boolean) {
+  frame.contentWindow?.postMessage({ howdah: 'attention', selected, windowFocused } satisfies ToFrame, location.origin);
 }
 
 // ---- In the lobby ----

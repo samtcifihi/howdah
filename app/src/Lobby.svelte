@@ -80,6 +80,7 @@
   import { followBaseUpdates } from './lib/baseUpdate.svelte';
   import { matchGoesOn } from './lib/windowList';
   import { focusGameWindow, inTauri, openBoard, openWindowFor, showBoard, type HandOff } from './lib/windows';
+  import { watchWindowFocus } from './lib/windowFocus';
   import './lobby.css';
 
   /** The panel shown: `home`, `puzzles`, `games`, `gameroom`, `gameroom:<panel>`, `tests`,
@@ -257,7 +258,7 @@
   // Which panel is showing, and whether the window is in front: an
   // invitation or a chat message speaks only when the user isn't there.
   // A docked board hears the same, so its own lines stay quiet while
-  // that board is the one on screen.
+  // that board is the one on screen and this window is in front.
   $effect(() => {
     lobbyAttention.setSelected(selected);
     lobbyAttention.setFocused(lobbyFocused);
@@ -512,18 +513,7 @@
   onMount(() => {
     unlockOnInteraction();
     clearAllBoardLoading();
-    // Focus can move into a docked board's frame as the blur arrives.
-    // The next turn is when `hasFocus` tells the window from the frame.
-    let focusTimer: ReturnType<typeof setTimeout> | undefined;
-    const syncLobbyFocus = () => {
-      clearTimeout(focusTimer);
-      focusTimer = setTimeout(() => {
-        lobbyFocused = document.hasFocus();
-      }, 0);
-    };
-    window.addEventListener('focus', syncLobbyFocus);
-    window.addEventListener('blur', syncLobbyFocus);
-    syncLobbyFocus();
+    const stopFocus = watchWindowFocus((focused) => (lobbyFocused = focused));
     const stopFollowing = games.follow();
     const stopTourney = tourney.start();
     gameroom.setOpener(openGameroom);
@@ -567,9 +557,7 @@
       stopGameroom();
       stopChatroom();
       stopFrames();
-      clearTimeout(focusTimer);
-      window.removeEventListener('focus', syncLobbyFocus);
-      window.removeEventListener('blur', syncLobbyFocus);
+      stopFocus();
       unlisteners.forEach((u) => void u.then((f) => f()));
     };
   });
