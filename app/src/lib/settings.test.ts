@@ -33,6 +33,12 @@ describe('settings parse', () => {
         audioCountdownFrom: 25,
         audioCountdownVoice: 'akane-japanese-ai',
         audioCountdownOffsetMs: 120,
+        eventYourTurn: true,
+        eventGameStarted: true,
+        eventInvited: true,
+        eventChat: true,
+        eventVoiceVolume: 40,
+        eventVoice: 'akane-japanese-ai',
         chatRoomSound: false,
         chatPresence: 'hidden',
         stepMs: 120,
@@ -69,6 +75,12 @@ describe('settings parse', () => {
       audioCountdownFrom: 25,
       audioCountdownVoice: 'akane-japanese-ai',
       audioCountdownOffsetMs: 120,
+      eventYourTurn: true,
+      eventGameStarted: true,
+      eventInvited: true,
+      eventChat: true,
+      eventVoiceVolume: 40,
+      eventVoice: 'akane-japanese-ai',
       chatRoomSound: false,
       chatPresence: 'hidden',
       stepMs: 120,
@@ -114,6 +126,9 @@ describe('settings parse', () => {
     expect(parse(JSON.stringify({ audioCountdownFrom: 4 }), none).audioCountdownFrom).toBe(5);
     expect(parse(JSON.stringify({ audioCountdownFrom: 22 }), none).audioCountdownFrom).toBe(20);
     expect(parse(JSON.stringify({ audioCountdownFrom: 8 }), none).audioCountdownFrom).toBe(10);
+    expect(
+      parse(JSON.stringify({ eventVoiceVolume: 250, eventVoice: 'nope', eventYourTurn: true }), none),
+    ).toMatchObject({ eventVoiceVolume: 100, eventVoice: 'luna-english-ai', eventYourTurn: true });
   });
 
   it('reads the keys older versions used', () => {
