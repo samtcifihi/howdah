@@ -18,6 +18,8 @@
   import { play } from '@howdah/board/sound';
   import { VOICEPACKS } from '@howdah/board/countdown';
   import { playCountdownPreview, setCountdownVolume, stopCountdownPreview } from '@howdah/board/countdownAudio';
+  import { EVENT_VOICEPACKS } from '@howdah/board/eventVoice';
+  import { playEventVoicePreview, setEventVoiceVolume, stopEventVoicePreview } from '@howdah/board/eventVoiceAudio';
   import { boardThemes, findBoardTheme, findPieceSet, findTheme, pieceSets } from '@howdah/board/theme';
   import MiniBoard from '@howdah/board/board/MiniBoard.svelte';
   import type { ChatPresence } from './chatroom';
@@ -90,6 +92,18 @@
       playingSample = false;
     });
     return () => stopCountdownPreview();
+  });
+
+  // The event lines of the selected voice. Picking another voice starts
+  // that one over; leaving settings stops it.
+  let playingLines = $state(false);
+  $effect(() => setEventVoiceVolume(settings.eventVoiceVolume));
+  $effect(() => {
+    if (!playingLines) return;
+    playEventVoicePreview(settings.eventVoice, () => {
+      playingLines = false;
+    });
+    return () => stopEventVoicePreview();
   });
 
   const boardAttribution = $derived(findBoardTheme(settings.board).attribution);
@@ -376,6 +390,49 @@
         Positive values correspond to the positive length of time left between the end of a given audio clip and the
         timing event which triggers it.
       </p>
+      <label class="check gap">
+        <input type="checkbox" bind:checked={settings.eventYourTurn} />
+        Enable "Your turn." Audio Cue
+      </label>
+      <label class="check gap">
+        <input type="checkbox" bind:checked={settings.eventGameStarted} />
+        Enable "Game started." Audio Cue
+      </label>
+      <label class="check gap">
+        <input type="checkbox" bind:checked={settings.eventInvited} />
+        Enable "You have been invited to a game." Audio Cue
+      </label>
+      <label class="check gap">
+        <input type="checkbox" bind:checked={settings.eventChat} />
+        Enable "New chat message." Audio Cue
+      </label>
+      <label class="row slider voice" for="event-voice-volume">
+        <span>Event Voice Volume</span>
+        <input id="event-voice-volume" type="range" min="0" max="100" step="5" bind:value={settings.eventVoiceVolume} />
+        <span class="value">{settings.eventVoiceVolume}%</span>
+      </label>
+      <p class="hint voice">
+        Like the Volume setting, but controlling only these voice lines. The Volume and Audio Countdown Volume settings
+        do not affect it.
+      </p>
+      <label class="row voice">
+        <span>Event Voice</span>
+        <select bind:value={settings.eventVoice}>
+          {#each EVENT_VOICEPACKS as v (v.id)}
+            <option value={v.id}>{v.name}</option>
+          {/each}
+        </select>
+      </label>
+      <p class="hint voice voice-sample">
+        <button
+          type="button"
+          aria-pressed={playingLines}
+          title={playingLines ? 'Stop the sample' : 'Play the selected voice lines'}
+          onclick={() => (playingLines = !playingLines)}
+        >
+          {playingLines ? 'Stop' : 'Play'}
+        </button>
+      </p>
     </section>
 
     <section>
@@ -515,11 +572,13 @@
     width: 96px;
     flex: none;
   }
-  .row.countdown > span {
+  .row.countdown > span,
+  .row.voice > span {
     width: 11.5rem;
     line-height: 1.25;
   }
-  .hint.countdown {
+  .hint.countdown,
+  .hint.voice {
     margin-left: calc(11.5rem + 12px);
   }
   fieldset {

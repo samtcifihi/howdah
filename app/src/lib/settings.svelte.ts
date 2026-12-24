@@ -9,6 +9,7 @@ import {
   COUNTDOWN_MIN_FROM,
   findVoicepack,
 } from '@howdah/board/countdown';
+import { DEFAULT_EVENT_VOICE, findEventVoice } from '@howdah/board/eventVoice';
 import { findBoardTheme, findPieceSet, splitThemeId } from '@howdah/board/theme';
 import type { Coordinates, HoverInput } from '@howdah/board/types';
 import type { AnalysisMode } from './bindings/AnalysisMode';
@@ -65,6 +66,18 @@ export interface SettingsData {
   audioCountdownVoice: string;
   /** How long before a second the word finishes, in ms. */
   audioCountdownOffsetMs: number;
+  /** "Your turn." when it becomes the user's move and they aren't looking. */
+  eventYourTurn: boolean;
+  /** "Game started." when a live game of the user's begins. */
+  eventGameStarted: boolean;
+  /** "You have been invited to a game." for a direct live invitation. */
+  eventInvited: boolean;
+  /** "New chat message." for someone else's line in the arimaa.com chat room. */
+  eventChat: boolean;
+  /** Their loudness, 0 to 100. Volume and the countdown's volume don't change it. */
+  eventVoiceVolume: number;
+  /** Which voice (`eventVoice.ts`). */
+  eventVoice: string;
   /** Play the chat sound for others' messages in the gameroom's chat room. */
   chatRoomSound: boolean;
   /** How the chat room and its archive show people coming and going. */
@@ -126,6 +139,12 @@ export const DEFAULTS: SettingsData = {
   audioCountdownFrom: DEFAULT_COUNTDOWN_FROM,
   audioCountdownVoice: DEFAULT_COUNTDOWN_VOICE,
   audioCountdownOffsetMs: 250,
+  eventYourTurn: false,
+  eventGameStarted: false,
+  eventInvited: false,
+  eventChat: false,
+  eventVoiceVolume: 100,
+  eventVoice: DEFAULT_EVENT_VOICE,
   chatRoomSound: true,
   chatPresence: 'summary',
   stepMs: STEP_MS,
@@ -200,6 +219,14 @@ export function parse(stored: string | null, legacy: { theme: string | null; mut
     const clamped = Math.min(MAX_COUNTDOWN_OFFSET_MS, Math.max(0, raw.audioCountdownOffsetMs));
     s.audioCountdownOffsetMs = Math.round(clamped / 10) * 10;
   }
+  if (typeof raw.eventYourTurn === 'boolean') s.eventYourTurn = raw.eventYourTurn;
+  if (typeof raw.eventGameStarted === 'boolean') s.eventGameStarted = raw.eventGameStarted;
+  if (typeof raw.eventInvited === 'boolean') s.eventInvited = raw.eventInvited;
+  if (typeof raw.eventChat === 'boolean') s.eventChat = raw.eventChat;
+  if (typeof raw.eventVoiceVolume === 'number' && Number.isFinite(raw.eventVoiceVolume)) {
+    s.eventVoiceVolume = Math.round(Math.min(100, Math.max(0, raw.eventVoiceVolume)));
+  }
+  if (typeof raw.eventVoice === 'string') s.eventVoice = findEventVoice(raw.eventVoice).id;
   if (typeof raw.chatRoomSound === 'boolean') s.chatRoomSound = raw.chatRoomSound;
   if (raw.chatPresence === 'all' || raw.chatPresence === 'summary' || raw.chatPresence === 'hidden') {
     s.chatPresence = raw.chatPresence;
@@ -322,6 +349,42 @@ class Settings {
   }
   set audioCountdownOffsetMs(v: number) {
     this.update({ audioCountdownOffsetMs: v });
+  }
+  get eventYourTurn() {
+    return this.#data.eventYourTurn;
+  }
+  set eventYourTurn(v: boolean) {
+    this.update({ eventYourTurn: v });
+  }
+  get eventGameStarted() {
+    return this.#data.eventGameStarted;
+  }
+  set eventGameStarted(v: boolean) {
+    this.update({ eventGameStarted: v });
+  }
+  get eventInvited() {
+    return this.#data.eventInvited;
+  }
+  set eventInvited(v: boolean) {
+    this.update({ eventInvited: v });
+  }
+  get eventChat() {
+    return this.#data.eventChat;
+  }
+  set eventChat(v: boolean) {
+    this.update({ eventChat: v });
+  }
+  get eventVoiceVolume() {
+    return this.#data.eventVoiceVolume;
+  }
+  set eventVoiceVolume(v: number) {
+    this.update({ eventVoiceVolume: v });
+  }
+  get eventVoice() {
+    return this.#data.eventVoice;
+  }
+  set eventVoice(v: string) {
+    this.update({ eventVoice: v });
   }
   get chatRoomSound() {
     return this.#data.chatRoomSound;

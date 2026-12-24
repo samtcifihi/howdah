@@ -18,8 +18,9 @@
   import Board from '@howdah/board/board/Board.svelte';
   import { type AnimHooks, BoardModel } from '@howdah/board/board/boardModel.svelte';
   import { nextTick, turnTimeLeft } from '@howdah/board/clock';
-  import { CountdownClock, findVoicepack } from '@howdah/board/countdown';
-  import { onCountdownReady, renderCountdown, stopCountdown } from '@howdah/board/countdownAudio';
+  import { CountdownClock, countdownStartLeft, findVoicepack } from '@howdah/board/countdown';
+  import { onCountdownActivity, onCountdownReady, renderCountdown, stopCountdown } from '@howdah/board/countdownAudio';
+  import { setEventVoiceVolume } from '@howdah/board/eventVoiceAudio';
   import {
     bottomSide,
     nextPerspective,
@@ -30,6 +31,16 @@
   } from '@howdah/board/geometry';
   import { ticksFor } from './lib/clockTicks';
   import { userCountdownSide } from './lib/countdownSide';
+  import {
+    matchKey as cueMatchKey,
+    matchUnderway,
+    shouldCueGameStarted,
+    shouldCueYourTurn,
+    type CueMatch,
+    type CueSeat,
+  } from './lib/eventCues';
+  import { clearOwnVoice } from './lib/eventVoiceBus';
+  import { noteCountdown, requestInterrupt } from './lib/eventVoices';
   import { openingPerspective } from './lib/openingPerspective';
   import { barProps } from './lib/playerBar';
   import { gameInfoParts, gameLink } from './lib/gameInfo';
@@ -82,7 +93,7 @@
   import { OpenGames } from './lib/openGames.svelte';
   import { boardTitle, testGameLabel, waitsOnUser } from './lib/windowList';
   import { type GameNumber, nextGameAfter } from './lib/tests';
-  import { askLobby, lobbyKey } from './lib/frames';
+  import { askLobby, lobbyKey, onBoardAttention } from './lib/frames';
   import Icon, { type IconName } from './lib/Icon.svelte';
   import type { NodeId } from './lib/bindings/NodeId';
   import { type BoardLoading, followBoardLoading, readBoardLoading } from './lib/boardLoading';
@@ -198,6 +209,86 @@
   const countdown = new CountdownClock();
   let countdownEpoch = $state(0);
   onCountdownReady(() => countdownEpoch++);
+  /** The move was sent: the countdown is over until the turn changes or the move is refused. */
+  let countdownHeld = $state(false);
+  let countdownHoldKey: string | null = null;
+  onCountdownActivity((busy) => noteCountdown({ clips: busy }));
+  /** The user is at this board and the window is focused. A docked board
+   * hears it from the lobby; a window uses its own focus. */
+  let attended = $state(false);
+  const startedGames = new Set<string>();
+  const turnCues = new Set<string>();
+
+  /** A server game's seat isn't known until its watch arrives. Until then
+   * a postal game and a game being watched look like one the user plays. */
+  function awaitingSeat(v: SessionView, w: WatchView | null): boolean {
+    if (!v.players) return false;
+    const remote = v.players.gold.kind === 'remote' || v.players.silver.kind === 'remote';
+    return remote && toSeat(w) == null;
+  }
+
+  function toSeat(w: WatchView | null): CueSeat | null {
+    if (!w || w.state === 'stopped') return null;
+    return {
+      gid: w.gid,
+      side: w.side,
+      postal: w.postal,
+      waiting: w.waiting,
+      ended: w.state === 'ended' || w.state === 'failed',
+    };
+  }
+
+  function toMatch(v: SessionView): CueMatch | null {
+    if (!v.players) return null;
+    const liveResult =
+      v.live == null ? null : v.live === v.cursor ? v.result : (v.tree.find((n) => n.id === v.live)?.result ?? null);
+    return {
+      gold: v.players.gold.name,
+      silver: v.players.silver.name,
+      goldHuman: v.players.gold.kind === 'human',
+      silverHuman: v.players.silver.kind === 'human',
+      live: v.live != null && liveResult == null,
+      over: liveResult != null,
+      liveMove: v.liveMove,
+      puzzle: v.puzzle != null,
+      retro: v.retro != null,
+      test: v.testGame?.test ?? null,
+    };
+  }
+
+  /** The window opened onto a game already going: don't announce it later. */
+  function rememberGame(v: SessionView, w: WatchView | null) {
+    if (awaitingSeat(v, w)) return;
+    const match = toMatch(v);
+    if (!match) return;
+    const seat = toSeat(w);
+    if (matchUnderway(match, seat)) startedGames.add(cueMatchKey(match, seat));
+  }
+
+  /** "Game started." and "Your turn." for a change seen just now. A game
+   * the user is looking at is remembered and stays quiet. */
+  function considerVoice(
+    prevView: SessionView | null,
+    nextView: SessionView,
+    prevWatch: WatchView | null,
+    nextWatch: WatchView | null,
+  ) {
+    if (awaitingSeat(nextView, nextWatch)) return;
+    const next = toMatch(nextView);
+    if (!next) return;
+    const prev = prevView ? toMatch(prevView) : null;
+    const prevSeat = toSeat(prevWatch);
+    const nextSeat = toSeat(nextWatch);
+    const start = shouldCueGameStarted(prev, next, prevSeat, nextSeat, startedGames);
+    if (matchUnderway(next, nextSeat)) startedGames.add(cueMatchKey(next, nextSeat));
+    const token = next.liveMove ? `${cueMatchKey(next, nextSeat)}|${next.liveMove}` : null;
+    const turn =
+      prev != null && token != null && !turnCues.has(token) && shouldCueYourTurn(prev, next, prevSeat, nextSeat);
+    if (turn && token) turnCues.add(token);
+    if (attended) return;
+    if (start) requestInterrupt('game-started');
+    else if (turn) requestInterrupt('your-turn');
+  }
 
   /** Which puzzle the board was last turned for. */
   let shownPuzzle = '';
@@ -356,17 +447,34 @@
       blocked,
     );
     const key = side && clock?.running === side ? `${view?.phase}|${view?.ply}|${side}` : null;
+    // A new turn (or the turn ending) is not the move that was just sent.
+    let held = countdownHeld;
+    if (key !== countdownHoldKey) {
+      countdownHoldKey = key;
+      held = false;
+      if (countdownHeld) countdownHeld = false;
+    }
     const at = performance.now();
+    const timeLeft = clock ? turnTimeLeft(clock, at - receivedAt) : null;
     const plan = countdown.update({
       now: at,
       key,
-      timeLeft: clock ? turnTimeLeft(clock, at - receivedAt) : null,
+      timeLeft,
       durationsMs: voice.durationsMs,
       offsetMs: settings.audioCountdownOffsetMs,
       from: settings.audioCountdownFrom,
       enabled: settings.audioCountdown,
       timeout,
     });
+    // From the first word's start until this move is sent or the game is
+    // lost. An invitation or a chat message waits that out.
+    const from = settings.audioCountdownFrom;
+    const begins = countdownStartLeft(from, voice.durationsMs[from] ?? 0, settings.audioCountdownOffsetMs);
+    const periodAt =
+      settings.audioCountdown && side && !held && result == null && timeLeft != null && Number.isFinite(timeLeft)
+        ? Date.now() + Math.max(0, timeLeft - begins)
+        : null;
+    noteCountdown({ periodAt });
     // A clip that was still decoding is placed once it finishes. Nothing
     // is stopped when this effect re-runs: that would cut the word off
     // on every view.
@@ -382,6 +490,7 @@
   $effect(() => setMuted(!settings.sound || boardSound === 'muted'));
   $effect(() => setBoardSounds(boardSound === 'all'));
   $effect(() => setVolume(settings.volume));
+  $effect(() => setEventVoiceVolume(settings.eventVoiceVolume));
   $effect(() => setThemeSounds(theme.sounds ?? {}, theme.soundVariation));
   $effect(() => model.setBaseSpeed(settings.stepMs));
   $effect(() => {
@@ -437,6 +546,20 @@
 
   onMount(() => {
     unlockOnInteraction();
+    const syncAttended = () => (attended = document.hasFocus());
+    let stopAttention = () => {};
+    if (isDocked) onBoardAttention((present) => (attended = present));
+    else {
+      window.addEventListener('focus', syncAttended);
+      window.addEventListener('blur', syncAttended);
+      syncAttended();
+      stopAttention = () => {
+        window.removeEventListener('focus', syncAttended);
+        window.removeEventListener('blur', syncAttended);
+      };
+    }
+    // The first watch is the game this window opened onto, not a change.
+    let watchSeen = false;
     const unlisten = on('game://changed', (u) => {
       const prev = view;
       // A puzzle, or a move tried at a mistake, says how it went in its
@@ -490,13 +613,17 @@
           requestAttention();
         } else play('lastStep');
       }
+      considerVoice(prev, u.view, watch, watch);
     });
     const unlistenAnalysis = on('analysis://update', (u) => (analysis = u));
     const unlistenWatch = on('gameroom://watch', (w) => {
+      const prevWatch = watch;
       const chat = newOpponentChat(watch, w);
       for (const sound of watchSounds(watch, w)) play(sound);
       watch = w.state === 'stopped' ? null : w;
+      watchSeen = true;
       if (chat.length > 0) requestAttention('New chat');
+      if (view) considerVoice(view, view, prevWatch, watch);
     });
     const unlistenLobby = on('gameroom://lobby', lobbyGames);
     const unlistenStatus = on('gameroom://status', (s) => {
@@ -520,11 +647,16 @@
           closing = { reason, confirm: closeWarning?.confirm ?? 'Close', answer };
         }),
     );
-    api.watchStatus().then((w) => (watch = w));
+    api.watchStatus().then((w) => {
+      if (watchSeen) return;
+      watch = w && w.state !== 'stopped' ? w : null;
+      if (view) rememberGame(view, watch);
+    });
     api.gameroomLastGames().then((g) => g && lobbyGames(g));
     api.getState().then((v) => {
       setView(v);
       model.snap(v.position.pieces);
+      rememberGame(v, watch);
     });
     reloadEngines();
     // The lobby's Engines dialog may have changed them.
@@ -533,6 +665,9 @@
     void rememberSize();
     return () => {
       stopCountdown();
+      noteCountdown({ periodAt: null, clips: false });
+      clearOwnVoice();
+      stopAttention();
       stopFollowing();
       window.removeEventListener('focus', reloadEngines);
       unlisten.then((f) => f());
@@ -892,11 +1027,13 @@
     // the live move doesn't hold it.
     const live = view.playsLive;
     if (live) {
+      countdownHeld = true;
       const voice = findVoicepack(settings.audioCountdownVoice);
       renderCountdown(countdown.hold(), voice.id, settings.audioCountdownVolume);
     }
     const refused = () => {
       if (!live) return;
+      countdownHeld = false;
       countdown.release();
       countdownEpoch++;
     };

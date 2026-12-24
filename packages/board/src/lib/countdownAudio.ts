@@ -36,11 +36,30 @@ let master: GainNode | null = null;
 let audible: Playing | null = null;
 let pending: Playing[] = [];
 let onReady: (() => void) | null = null;
+let activityListener: ((busy: boolean) => void) | null = null;
+let activity = false;
+/** While a plan is being applied, words stop and start; the listener
+ * hears the result, not each step in between. */
+let rendering = 0;
 
 /** Called once a clip finishes decoding, so a countdown that was waiting
  * on it can be placed. */
 export function onCountdownReady(fn: () => void) {
   onReady = fn;
+}
+
+/** Called when countdown words start or stop sounding (a sample of a
+ * voice doesn't count). Your-turn yields while this is true. */
+export function onCountdownActivity(fn: (busy: boolean) => void) {
+  activityListener = fn;
+}
+
+function noteActivity() {
+  if (rendering > 0) return;
+  const busy = audible != null || pending.length > 0;
+  if (busy === activity) return;
+  activity = busy;
+  activityListener?.(busy);
 }
 
 function masterGain(ctx: AudioContext, volumePercent: number): GainNode {
@@ -67,10 +86,16 @@ function stopPlaying(p: Playing | null) {
 
 /** Drops every countdown word, playing or waiting. */
 export function stopCountdown() {
-  stopPlaying(audible);
-  for (const p of [...pending]) stopPlaying(p);
-  pending = [];
-  audible = null;
+  rendering++;
+  try {
+    stopPlaying(audible);
+    for (const p of [...pending]) stopPlaying(p);
+    pending = [];
+    audible = null;
+  } finally {
+    rendering--;
+    noteActivity();
+  }
 }
 
 function spawn(
@@ -106,6 +131,7 @@ function spawn(
     gain.disconnect();
     if (audible === playing) audible = null;
     pending = pending.filter((q) => q !== playing);
+    noteActivity();
   };
   try {
     source.start(when);
@@ -152,6 +178,7 @@ function promote(now: number) {
  * clips are still decoding are returned so they can be asked for again. */
 export function renderCountdown(plan: CountdownPlan, voiceId: string, volumePercent: number): number[] {
   const waiting: number[] = [];
+  rendering++;
   try {
     const ctx = sharedAudio();
     if (!ctx) return waiting;
@@ -177,6 +204,9 @@ export function renderCountdown(plan: CountdownPlan, voiceId: string, volumePerc
     }
   } catch (e) {
     console.warn('countdown:', e);
+  } finally {
+    rendering--;
+    noteActivity();
   }
   return waiting;
 }

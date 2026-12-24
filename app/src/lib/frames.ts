@@ -50,7 +50,10 @@ type ToFrame =
   | { howdah: 'reply'; id: number; ok: boolean; value: unknown }
   | { howdah: 'event'; name: string; payload: unknown }
   /** The lobby's close button: run the close question, then `close`. */
-  | { howdah: 'requestClose' };
+  | { howdah: 'requestClose' }
+  /** Whether this board is the panel showing, and whether the lobby's own
+   * document has focus (an iframe holding focus reports that itself). */
+  | { howdah: 'attention'; selected: boolean; parentFocused: boolean };
 
 const mine = (e: MessageEvent) => e.origin === location.origin;
 
@@ -59,6 +62,22 @@ const mine = (e: MessageEvent) => e.origin === location.origin;
 let nextId = 1;
 const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: unknown) => void }>();
 let onRequestClose: (() => void) | null = null;
+let onAttention: ((present: boolean) => void) | null = null;
+let boardSelected = false;
+let parentFocused = false;
+
+function boardPresent(): boolean {
+  // The user is at this board when its panel is showing and the Howdah
+  // window is in front: either the lobby's chrome has focus, or this
+  // frame does. `parentFocused` is false in both the second case and
+  // when the window itself is in the background; the frame's own focus
+  // tells those apart.
+  return boardSelected && (parentFocused || document.hasFocus());
+}
+
+function emitAttention() {
+  onAttention?.(boardPresent());
+}
 
 function post(message: ToLobby) {
   window.parent.postMessage(plainCopy(message), location.origin);
@@ -96,8 +115,14 @@ export function installFrameRelay() {
     } else if (m?.howdah === 'requestClose') {
       if (onRequestClose) onRequestClose();
       else post({ howdah: 'request', request: { kind: 'close' } });
+    } else if (m?.howdah === 'attention') {
+      boardSelected = m.selected;
+      parentFocused = m.parentFocused;
+      emitAttention();
     }
   });
+  window.addEventListener('focus', emitAttention);
+  window.addEventListener('blur', emitAttention);
 }
 
 /** In a docked board, asks the lobby to do something with windows. */
@@ -109,6 +134,19 @@ export function askLobby(request: FrameRequest) {
  * close question, then `askLobby({ kind: 'close' })`). */
 export function onCloseRequest(handler: () => void) {
   onRequestClose = handler;
+}
+
+/** In a docked board, told when the user is looking at this board: its
+ * panel is the one showing and the Howdah window is focused. */
+export function onBoardAttention(handler: (present: boolean) => void) {
+  onAttention = handler;
+  emitAttention();
+}
+
+/** In the lobby: tells a docked board whether it is the panel showing
+ * and whether the lobby's document (not the board's frame) has focus. */
+export function postBoardAttention(frame: HTMLIFrameElement, selected: boolean, parentFocused: boolean) {
+  frame.contentWindow?.postMessage({ howdah: 'attention', selected, parentFocused } satisfies ToFrame, location.origin);
 }
 
 // ---- In the lobby ----
