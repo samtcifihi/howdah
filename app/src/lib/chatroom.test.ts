@@ -10,6 +10,7 @@ import {
   luminance,
   messageColor,
   newRoomMessages,
+  newChatVoiceEvents,
   parseHex,
   PIECE_SYMBOLS,
   presenceText,
@@ -136,6 +137,40 @@ describe('chat room sound', () => {
 
   it('counts from an empty log', () => {
     expect(newRoomMessages(room([]), room([ev(0, 'ann')]))).toBe(1);
+  });
+});
+
+describe('chat voice lines', () => {
+  const ev = (id: number, user: string, kind: ChatEventKind = 'message') => ({
+    id,
+    time: 1000 + id,
+    user,
+    kind,
+    color: null,
+    emote: false,
+    parts: [],
+  });
+  const room = (events: ReturnType<typeof ev>[], state: ChatRoomView['state'] = 'in'): ChatRoomView => ({
+    state,
+    user: 'me',
+    users: ['me', 'ann'],
+    count: 2,
+    events,
+    note: null,
+    autoLeave: true,
+  });
+
+  it('speaks for someone else, and not for the user, a bot, or a system line', () => {
+    const before = room([ev(1, 'ann')]);
+    const next = room([ev(1, 'ann'), ev(2, 'bob'), ev(3, 'me'), ev(4, 'bot_sharp'), ev(5, 'cara', 'in'), ev(6, 'dan')]);
+    expect(newChatVoiceEvents(before, next).map((e) => e.user)).toEqual(['bob', 'dan']);
+  });
+
+  it('is quiet for the backlog on entering', () => {
+    const backlog = room([ev(1, 'ann'), ev(2, 'bob')]);
+    expect(newChatVoiceEvents(null, backlog)).toEqual([]);
+    expect(newChatVoiceEvents(room([], 'entering'), backlog)).toEqual([]);
+    expect(newChatVoiceEvents(room([], 'out'), backlog)).toEqual([]);
   });
 });
 

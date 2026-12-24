@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CountdownClock, countdownStartLeft, findVoicepack, previewCues, syncCountdown, VOICEPACKS } from './countdown';
+import { countdownWordsOverlap } from './countdownAudio';
 import { mp3Gapless } from './mp3';
 
 const clips = import.meta.glob<string>('../sounds/countdown/*.mp3', {
@@ -344,5 +345,18 @@ describe('voicepacks', () => {
         expect(voice.durationsMs[n]).toBeLessThanOrEqual(900);
       }
     }
+  });
+});
+
+describe('countdownWordsOverlap', () => {
+  it('leaves your turn alone while the next word is still well ahead', () => {
+    expect(countdownWordsOverlap(0, false, [30])).toBe(false);
+    expect(countdownWordsOverlap(10, false, [12])).toBe(false);
+  });
+
+  it('yields while a word is sounding or about to start', () => {
+    expect(countdownWordsOverlap(0, true, [])).toBe(true);
+    expect(countdownWordsOverlap(10, false, [10.4, 11.4])).toBe(true);
+    expect(countdownWordsOverlap(10, false, [9.5])).toBe(true);
   });
 });

@@ -50,7 +50,10 @@ type ToFrame =
   | { howdah: 'reply'; id: number; ok: boolean; value: unknown }
   | { howdah: 'event'; name: string; payload: unknown }
   /** The lobby's close button: run the close question, then `close`. */
-  | { howdah: 'requestClose' };
+  | { howdah: 'requestClose' }
+  /** Whether this board is the panel showing, and whether the Howdah
+   * window (not this frame) is the one in front. */
+  | { howdah: 'attention'; selected: boolean; windowFocused: boolean };
 
 const mine = (e: MessageEvent) => e.origin === location.origin;
 
@@ -59,6 +62,20 @@ const mine = (e: MessageEvent) => e.origin === location.origin;
 let nextId = 1;
 const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: unknown) => void }>();
 let onRequestClose: (() => void) | null = null;
+let onAttention: ((present: boolean) => void) | null = null;
+let boardSelected = false;
+let windowFocused = false;
+
+function boardPresent(): boolean {
+  // The user is at this board when its panel is showing and the Howdah
+  // window is in front. The frame's own focus is not that: it stays set
+  // when the user has switched to another program.
+  return boardSelected && windowFocused;
+}
+
+function emitAttention() {
+  onAttention?.(boardPresent());
+}
 
 function post(message: ToLobby) {
   window.parent.postMessage(plainCopy(message), location.origin);
@@ -96,8 +113,14 @@ export function installFrameRelay() {
     } else if (m?.howdah === 'requestClose') {
       if (onRequestClose) onRequestClose();
       else post({ howdah: 'request', request: { kind: 'close' } });
+    } else if (m?.howdah === 'attention') {
+      boardSelected = m.selected;
+      windowFocused = m.windowFocused;
+      emitAttention();
     }
   });
+  window.addEventListener('focus', emitAttention);
+  window.addEventListener('blur', emitAttention);
 }
 
 /** In a docked board, asks the lobby to do something with windows. */
@@ -109,6 +132,19 @@ export function askLobby(request: FrameRequest) {
  * close question, then `askLobby({ kind: 'close' })`). */
 export function onCloseRequest(handler: () => void) {
   onRequestClose = handler;
+}
+
+/** In a docked board, told when the user is looking at this board: its
+ * panel is the one showing and the Howdah window is in front. */
+export function onBoardAttention(handler: (present: boolean) => void) {
+  onAttention = handler;
+  emitAttention();
+}
+
+/** In the lobby: tells a docked board whether it is the panel showing
+ * and whether the Howdah window is the one in front. */
+export function postBoardAttention(frame: HTMLIFrameElement, selected: boolean, windowFocused: boolean) {
+  frame.contentWindow?.postMessage({ howdah: 'attention', selected, windowFocused } satisfies ToFrame, location.origin);
 }
 
 // ---- In the lobby ----

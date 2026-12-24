@@ -147,6 +147,17 @@ export function newRoomMessages(prev: ChatRoomView | null, next: ChatRoomView): 
   return next.events.filter((e) => e.id > last && e.kind === 'message' && e.user !== next.user).length;
 }
 
+/** The new chat-room lines that get a voice cue: someone else's message,
+ * not the user's, not a system line (someone coming or going), not a
+ * `bot_` account, and not the backlog loaded on entering the room. */
+export function newChatVoiceEvents(prev: ChatRoomView | null, next: ChatRoomView): ChatEventView[] {
+  if (prev?.state !== 'in' || next.state !== 'in') return [];
+  const last = prev.events.at(-1)?.id ?? -1;
+  return next.events.filter(
+    (e) => e.id > last && e.kind === 'message' && e.user !== next.user && !e.user.startsWith('bot_'),
+  );
+}
+
 /** How the chat shows people coming and going: every event, summed up
  * (`foldPresence`), or not at all (the room's list still shows who's in). */
 export type ChatPresence = 'all' | 'summary' | 'hidden';

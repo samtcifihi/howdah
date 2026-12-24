@@ -30,7 +30,14 @@
     clearBoardLoading,
     followAllBoardLoading,
   } from './lib/boardLoading';
-  import { type FrameRequest, type LobbyKey, lobbyKey, requestClose, serveFrames } from './lib/frames';
+  import {
+    type FrameRequest,
+    type LobbyKey,
+    lobbyKey,
+    postBoardAttention,
+    requestClose,
+    serveFrames,
+  } from './lib/frames';
   import { myTurn } from './lib/gameroom';
   import GameroomPanel from './lib/gameroom/GameroomPanel.svelte';
   import GameroomScreen from './lib/gameroom/GameroomScreen.svelte';
@@ -58,6 +65,10 @@
   import { settings } from './lib/settings.svelte';
   import SettingsPanel from './lib/SettingsPanel.svelte';
   import { play, setMuted, setVolume, unlockOnInteraction } from '@howdah/board/sound';
+  import { setEventVoiceVolume } from '@howdah/board/eventVoiceAudio';
+  import { isCorrespondenceTimeControl } from './lib/eventCues';
+  import { requestDeferred } from './lib/eventVoices';
+  import { lobbyAttention } from './lib/lobbyAttention';
   import TestFlask from './lib/TestFlask.svelte';
   import TestPanel from './lib/TestPanel.svelte';
   import { spsaProgress } from './lib/spsa';
@@ -69,12 +80,15 @@
   import { followBaseUpdates } from './lib/baseUpdate.svelte';
   import { matchGoesOn } from './lib/windowList';
   import { focusGameWindow, inTauri, openBoard, openWindowFor, showBoard, type HandOff } from './lib/windows';
+  import { watchWindowFocus } from './lib/windowFocus';
   import './lobby.css';
 
   /** The panel shown: `home`, `puzzles`, `games`, `gameroom`, `gameroom:<panel>`, `tests`,
    * `test:<id>`, `board:<session>`, `engines`, `settings` or `help`. */
   let selected = $state(pref('lobby.panel') || 'home');
   let collapsed = $state(pref('lobby.sidebar') === 'collapsed');
+  /** The lobby window itself is in front (a docked board's frame doesn't count). */
+  let lobbyFocused = $state(typeof document !== 'undefined' && document.hasFocus());
 
   function readList(key: string): string[] {
     try {
@@ -237,8 +251,22 @@
   $effect(() => setChatFontSize(settings.chatFontSize));
   $effect(() => setMuted(!settings.sound));
   $effect(() => setVolume(settings.volume));
+  $effect(() => setEventVoiceVolume(settings.eventVoiceVolume));
   $effect(() => update.follow(settings.checkForUpdates));
   $effect(() => followBaseUpdates(settings.autoUpdateGames));
+
+  // Which panel is showing, and whether the window is in front: an
+  // invitation or a chat message speaks only when the user isn't there.
+  // A docked board hears the same, so its own lines stay quiet while
+  // that board is the one on screen and this window is in front.
+  $effect(() => {
+    lobbyAttention.setSelected(selected);
+    lobbyAttention.setFocused(lobbyFocused);
+    for (const id of games.docked) {
+      const frame = frames[id];
+      if (frame) postBoardAttention(frame, selected === `board:${id}`, lobbyFocused);
+    }
+  });
 
   // The live games beside the chat go when the user leaves the room or
   // logs out.
@@ -485,6 +513,7 @@
   onMount(() => {
     unlockOnInteraction();
     clearAllBoardLoading();
+    const stopFocus = watchWindowFocus((focused) => (lobbyFocused = focused));
     const stopFollowing = games.follow();
     const stopTourney = tourney.start();
     gameroom.setOpener(openGameroom);
@@ -528,6 +557,7 @@
       stopGameroom();
       stopChatroom();
       stopFrames();
+      stopFocus();
       unlisteners.forEach((u) => void u.then((f) => f()));
     };
   });
@@ -547,6 +577,11 @@
       });
       play('notification');
       requestAttention('Invitation');
+      if (!lobbyAttention.attendingInvitations()) {
+        for (const invite of fresh) {
+          if (!isCorrespondenceTimeControl(invite.timeControl)) requestDeferred('invited-to-a-game');
+        }
+      }
     }
     const open = games.openGids();
     const turns = g.mine.filter((m) => m.postal && myTurn(m, g.user) && !open.has(m.gid)).map((m) => m.gid);
@@ -919,6 +954,7 @@
         src="index.html?session={id}&docked"
         title={listed.find((w) => w.id === id)?.title ?? 'Board'}
         bind:this={frames[id]}
+        onload={() => frames[id] && postBoardAttention(frames[id], selected === `board:${id}`, lobbyFocused)}
       ></iframe>
     {/each}
   </main>

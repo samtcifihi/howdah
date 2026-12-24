@@ -48,8 +48,9 @@ game archive offline. It runs on Windows, Linux and macOS.
 - A position editor: set up any position, then analyse it, play from it
   or search for it.
 - Clocks and time controls (fractions of a second too), sounds, a voice
-  counting down the end of your own turn, board and piece themes, and
-  light and dark colors.
+  counting down the end of your own turn, voice cues for your turn, the
+  game starting, an invitation and a chat message, board and piece
+  themes, and light and dark colors.
 
 **Analysis**
 

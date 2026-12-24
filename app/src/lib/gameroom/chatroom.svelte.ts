@@ -3,7 +3,9 @@
 // instance, `chatroom`, in the lobby window.
 import { api, errorMessage } from '../api';
 import { play } from '@howdah/board/sound';
-import { CHAT_PALETTE, newRoomMessages, SPOILER_COLOR } from '../chatroom';
+import { CHAT_PALETTE, newChatVoiceEvents, newRoomMessages, SPOILER_COLOR } from '../chatroom';
+import { lobbyAttention } from '../lobbyAttention';
+import { requestDeferred } from '../eventVoices';
 import type { ChatEventView } from '../bindings/ChatEventView';
 import type { ChatRoomView } from '../bindings/ChatRoomView';
 import { on } from '../events';
@@ -74,6 +76,9 @@ class ChatRoomStore {
       // What the room sends on entering is its recent past, not news.
       if (v.state === 'in' && this.view?.state !== 'in') this.#seen = v.events.at(-1)?.id ?? -1;
       if (settings.chatRoomSound && newRoomMessages(this.view, v) > 0) play('chat');
+      if (!lobbyAttention.attendingChat()) {
+        for (let n = newChatVoiceEvents(this.view, v).length; n > 0; n--) requestDeferred('new-chat-message');
+      }
       if (v.state === 'out') this.#resetEarlier();
       else this.#keepDropped(v);
       this.view = v;
