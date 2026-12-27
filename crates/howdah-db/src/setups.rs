@@ -484,7 +484,7 @@ impl Database {
             .take(limit)
             .map(|(setup, acc)| SetupStat {
                 setup: setup.key(),
-                rating: (acc.rating_n > 0).then(|| acc.rating_sum / acc.rating_n as f64),
+                rating: (acc.rating_n > 0).then_some(acc.rating_sum / acc.rating_n as f64),
                 last_date: crate::game::utc_date(acc.stat.last),
                 ..acc.stat
             })

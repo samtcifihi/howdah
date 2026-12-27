@@ -611,7 +611,7 @@ impl Tally {
     }
 
     fn finish(mut self) -> Tally {
-        self.rating = (self.rating_n > 0).then(|| self.rating_sum / self.rating_n as f64);
+        self.rating = (self.rating_n > 0).then_some(self.rating_sum / self.rating_n as f64);
         self.last_date = if self.games > 0 { crate::game::utc_date(self.last) } else { String::new() };
         self
     }
