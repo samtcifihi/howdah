@@ -7,8 +7,9 @@
 //!
 //! The server is the authority for a game played there. [`replay`] turns a
 //! fetched game into a Howdah record by replaying the server's step list,
-//! so a board can show it. Sending moves back, and following a game live,
-//! sit on top of [`Client`] but the app wires them separately.
+//! so a board can show it. [`play`] is the same game as a seat: the moves
+//! to show, and [`move_for_server`] for the notation a submitted move uses.
+//! The app follows the game and sends the moves.
 //!
 //! Ratings come from the daily statistics file ([`ratings`]), not from a
 //! query. Production and the dev server are the same shape of API with
@@ -24,6 +25,7 @@ mod clock;
 mod error;
 mod http;
 mod lobby;
+mod play;
 mod ratings;
 mod replay;
 
@@ -39,8 +41,9 @@ pub use lobby::{
     Challenge, CurrentGame, DirectoryPlayer, FinishedGame, LiveTable, LobbySnapshot, OnlinePlayer, Seat,
     variant_label,
 };
+pub use play::{CHAT_MAX, ChatComment, Playing, move_for_server, playing_of};
 pub use ratings::{RATINGS_URL, Ratings, rating_pool};
-pub use replay::record_from_game;
+pub use replay::{Played, played, record_from_game};
 
 /// Abstract Play's production API, the same one the website uses.
 pub const API_ROOT: &str = "https://7n1lziet28.execute-api.us-east-1.amazonaws.com/prod/";
@@ -75,7 +78,3 @@ pub const SUGGEST_WINDOW_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 /// A private player note, in UTF-8 bytes. The server counts the same way
 /// (`Buffer.byteLength`) and refuses anything longer.
 pub const PLAYER_NOTE_MAX_BYTES: usize = 2000;
-
-/// A game note, in UTF-16 code units. The website's counter is
-/// `string.length`, which counts the same units, and it flags past 250.
-pub const GAME_NOTE_MAX: usize = 250;

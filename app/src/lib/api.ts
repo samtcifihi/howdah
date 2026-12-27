@@ -348,6 +348,10 @@ function makeApi(sid: () => SessionId | null) {
     /** The private note on a game, and who is sitting. */
     abstractPlayGameNotes: (id: string) => invoke<ApGameNotes>('abstractplay_game_notes', { id }),
     abstractPlaySetGameNote: (id: string, note: string) => invoke<void>('abstractplay_set_game_note', { id, note }),
+    /** Plays an Abstract Play game in this session: your moves are sent, and the opponent's arrive. */
+    abstractPlayPlay: (id: string) => invoke<void>('abstractplay_play', { session: sid(), id }),
+    /** The session already playing this Abstract Play game, if one is. */
+    abstractPlayGameSession: (id: string) => invoke<SessionId | null>('abstractplay_game_session', { id }),
     /** The games being played on arimaa.com now, and the last few finished. */
     gameroomGames: () => invoke<GameroomGames>('gameroom_games'),
     /** The lists as last fetched (by the lobby's poll or a refresh), without

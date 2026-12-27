@@ -91,7 +91,8 @@
                 </span>
                 <span class="meta">{gameMeta(g)}</span>
               </span>
-              <button onclick={() => abstractplay.openGame(g.id, false)} disabled={busy}>Review</button>
+              <button class="primary" onclick={() => abstractplay.playGame(g.id)} disabled={busy}>Play</button>
+              <button class="subtle" onclick={() => abstractplay.openGame(g.id, false)} disabled={busy}>Review</button>
             </li>
           {/each}
           {#each abstractplay.yours.challenges as c (c.id)}
@@ -105,7 +106,9 @@
           {/each}
         </ul>
       {/if}
-      <p class="hint more">Opening a game reviews it on a Howdah board. Sending moves comes later.</p>
+      <p class="hint more">
+        Play sits you at the game and sends the moves you commit. Review opens the record and sends nothing.
+      </p>
     </section>
 
     <section class="card" aria-labelledby="ap-open-title">

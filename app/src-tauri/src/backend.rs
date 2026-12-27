@@ -30,6 +30,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::abstractplay::AbstractPlay;
+use crate::aplay::Followed;
 use crate::chatroom;
 use crate::controller::{self, Controller, SharedRegistry, SharedSession};
 use crate::dto::{
@@ -45,7 +46,7 @@ use crate::dto::{
 };
 use crate::engine_install::{self, EngineCatalog};
 use crate::engines::{self, EngineRegistry};
-use crate::gameroom::{self, Gameroom, SavedLogin, WATCH_UPDATE, Watch};
+use crate::gameroom::{self, Gameroom, SavedLogin, WATCH_UPDATE};
 use crate::library::{self, Library, SetupGroupSpec};
 use crate::puzzles::PuzzleBook;
 use crate::session::{AnalysisEngine, Player, PuzzleMeta, Session};
@@ -171,7 +172,8 @@ struct SessionHandle {
     session: SharedSession,
     controller: Controller,
     events: Events,
-    watch: Mutex<Option<Watch>>,
+    /// The gameroom game it follows, or the Abstract Play game it plays.
+    watch: Mutex<Option<Followed>>,
     /// What was last saved of the session's game (`library.rs`).
     saved: Mutex<library::Saved>,
 }
@@ -183,7 +185,7 @@ impl SessionHandle {
         self.session.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn watch(&self) -> MutexGuard<'_, Option<Watch>> {
+    fn watch(&self) -> MutexGuard<'_, Option<Followed>> {
         self.watch.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -1005,7 +1007,7 @@ impl Backend {
             events: handle.events.clone(),
         };
         let watch = gameroom::accept(&self.gameroom, other_id, created, target).await?;
-        let old = handle.watch().replace(watch);
+        let old = handle.watch().replace(Followed::Room(watch));
         drop(old);
         Ok(())
     }
@@ -1541,7 +1543,7 @@ impl Backend {
             gameroom::Open::Watching(watch) => {
                 // An earlier watch's task ends as it's dropped, without a
                 // "stopped" event, which would hide the new one.
-                let old = handle.watch().replace(watch);
+                let old = handle.watch().replace(Followed::Room(watch));
                 drop(old);
                 Ok(())
             }
@@ -1890,7 +1892,7 @@ impl Backend {
             events: handle.events.clone(),
         };
         let watch = gameroom::play_with(&self.gameroom, gid, side, unrated, target).await?;
-        let old = handle.watch().replace(watch);
+        let old = handle.watch().replace(Followed::Room(watch));
         drop(old);
         Ok(())
     }
@@ -1912,7 +1914,7 @@ impl Backend {
             events: handle.events.clone(),
         };
         let watch = gameroom::create(&self.gameroom, side, time_control, rated, target).await?;
-        let old = handle.watch().replace(watch);
+        let old = handle.watch().replace(Followed::Room(watch));
         drop(old);
         Ok(())
     }
@@ -1932,20 +1934,20 @@ impl Backend {
         Ok(())
     }
 
-    /// Resigns the arimaa.com game session `id` plays.
+    /// Resigns the game session `id` plays, on arimaa.com or Abstract Play.
     pub async fn resign_gameroom_game(&self, id: SessionId) -> Result<(), ApiError> {
         let request = match self.handle(id)?.watch().as_ref() {
             Some(watch) => watch.resign()?,
-            None => return Err(ApiError::state("no arimaa.com game here")),
+            None => return Err(ApiError::state("no game here to resign")),
         };
         request.await
     }
 
-    /// Sends `text` to the chat of the arimaa.com game session `id` plays.
+    /// Sends `text` to the chat of the game session `id` plays.
     pub async fn send_gameroom_chat(&self, id: SessionId, text: &str) -> Result<(), ApiError> {
         let request = match self.handle(id)?.watch().as_ref() {
             Some(watch) => watch.chat(text)?,
-            None => return Err(ApiError::state("no arimaa.com game here")),
+            None => return Err(ApiError::state("no game here to chat in")),
         };
         request.await
     }
@@ -1967,9 +1969,44 @@ impl Backend {
             .map(|(id, _)| id)
     }
 
-    /// The session's followed gameroom game, if it has one.
+    /// The session's followed game, if it has one (arimaa.com or Abstract Play).
     pub fn watch_status(&self, id: SessionId) -> Result<Option<WatchView>, ApiError> {
-        Ok(self.handle(id)?.watch().as_ref().map(Watch::view))
+        Ok(self.handle(id)?.watch().as_ref().map(Followed::view))
+    }
+
+    /// Plays Abstract Play game `game_id` in session `id`. The signed-in
+    /// player sits when the game is theirs; otherwise the board watches.
+    /// Moves they commit are sent, and the opponent's moves arrive on a poll.
+    pub async fn abstractplay_play(&self, id: SessionId, game_id: &str) -> Result<(), ApiError> {
+        let handle = self.handle(id)?;
+        let target = gameroom::Target {
+            session: handle.session.clone(),
+            controller: handle.controller.clone(),
+            events: handle.events.clone(),
+        };
+        let seat = crate::aplay::open(
+            self.abstractplay.client(),
+            game_id,
+            self.abstractplay.user_id().as_deref(),
+            self.abstractplay.username().as_deref(),
+            target,
+        )
+        .await?;
+        let old = handle.watch().replace(Followed::Play(seat));
+        drop(old);
+        Ok(())
+    }
+
+    /// The session playing Abstract Play game `game_id`, if one does.
+    pub fn abstractplay_game_session(&self, game_id: &str) -> Option<SessionId> {
+        let game_id = game_id.trim();
+        let handles: Vec<_> = self.sessions().iter().map(|(id, h)| (*id, h.clone())).collect();
+        handles
+            .into_iter()
+            .find(|(_, h)| {
+                h.watch().as_ref().and_then(Followed::abstract_play_id).as_deref() == Some(game_id)
+            })
+            .map(|(id, _)| id)
     }
 
     /// Runs a command by name with JSON arguments, as `invoke(cmd, args)`
@@ -2147,6 +2184,8 @@ impl Backend {
             "abstractplay_set_game_note" => ok(self
                 .abstractplay_set_game_note(&arg::<String>(args, "id")?, &arg::<String>(args, "note")?)
                 .await?),
+            "abstractplay_play" => ok(self.abstractplay_play(sid()?, &arg::<String>(args, "id")?).await?),
+            "abstractplay_game_session" => ok(self.abstractplay_game_session(&arg::<String>(args, "id")?)),
             "gameroom_games" => ok(self.gameroom_games().await?),
             "gameroom_last_games" => ok(self.gameroom_last_games()),
             "app_version" => ok(self.app_version()),

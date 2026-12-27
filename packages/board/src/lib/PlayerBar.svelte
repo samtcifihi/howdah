@@ -33,6 +33,8 @@
     /** Neutral view, silver's bar: the clock goes to the left and the
      * name to the right, by silver's home rank. */
     mirrored?: boolean;
+    /** Clicking the name. Abstract Play opens that player's note. */
+    onName?: (side: Color) => void;
   }
   let {
     side,
@@ -49,6 +51,7 @@
     theme,
     away = false,
     mirrored = false,
+    onName,
   }: Props = $props();
 
   // The opponent's pieces this side has taken off the board (captures
@@ -134,12 +137,15 @@
 
 <div class="bar" class:active={toMove} class:mirrored>
   <span class="dot {side}"></span>
-  <span class="name" title={name}>
-    {name}
-    {#if rating}<span class="rating" title="Rating">{rating}</span>{/if}
-    {#if engine}<span class="tag">engine</span>{/if}
-    {#if away}<span class="tag away" title="Not at the table; the clock keeps running">away</span>{/if}
-  </span>
+  {#if onName}
+    <button type="button" class="name" title="Note on {name}" onclick={() => onName(side)}>
+      {@render nameText()}
+    </button>
+  {:else}
+    <span class="name" title={name}>
+      {@render nameText()}
+    </span>
+  {/if}
   {#if thinking}<span class="thinking">thinking…</span>{/if}
   {#if lost.length > 0}
     <span class="captured" role="img" aria-label={capturedLabel} title={capturedTitle}>
@@ -170,6 +176,13 @@
     </span>
   {/if}
 </div>
+
+{#snippet nameText()}
+  {name}
+  {#if rating}<span class="rating" title="Rating">{rating}</span>{/if}
+  {#if engine}<span class="tag">engine</span>{/if}
+  {#if away}<span class="tag away" title="Not at the table; the clock keeps running">away</span>{/if}
+{/snippet}
 
 <style>
   .bar {
@@ -222,6 +235,18 @@
     max-width: max-content;
     /* The captures' height, so a wrapped bar's row doesn't grow with the first. */
     line-height: 24px;
+  }
+  button.name {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: none;
+    padding: 0;
+    text-align: inherit;
+    cursor: pointer;
+  }
+  button.name:hover {
+    text-decoration: underline;
   }
   .tag.away {
     color: var(--warn);

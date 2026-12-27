@@ -1,6 +1,6 @@
 //! Abstract Play for the app: the login, the lobby lists, and turning a
-//! fetched game into a record a board can open. Sending moves is not here
-//! yet; a board opened from these lists reviews the game.
+//! fetched game into a record a board can open. Playing a game (sending
+//! moves, clocks, chat) is [`crate::aplay`].
 
 use std::sync::{Mutex, MutexGuard};
 
@@ -20,6 +20,8 @@ const REFRESH_NOTE: &str = "A Cognito refresh token, obfuscated not encrypted. T
 pub struct AbstractPlay {
     client: Mutex<Client>,
     name: Mutex<Option<String>>,
+    /// Cognito `sub` for the signed-in player, when the token has one.
+    user_id: Mutex<Option<String>>,
     saved: SavedLogin,
     saved_dev: SavedLogin,
     dev: Mutex<bool>,
@@ -32,6 +34,7 @@ impl AbstractPlay {
         AbstractPlay {
             client: Mutex::new(Client::new().expect("an HTTP client")),
             name: Mutex::new(None),
+            user_id: Mutex::new(None),
             saved,
             saved_dev,
             dev: Mutex::new(false),
@@ -57,6 +60,7 @@ impl AbstractPlay {
             let site = if dev { Site::Dev } else { Site::Production };
             *self.client_mut() = Client::on(site).expect("an HTTP client");
             *self.name() = None;
+            *self.user_id_mut() = None;
         }
         self.status()
     }
@@ -96,12 +100,14 @@ impl AbstractPlay {
             self.saved(self.is_dev()).forget();
         }
         *self.name() = Some(logged.name);
+        *self.user_id_mut() = logged.user_id;
         Ok(self.status())
     }
 
     pub async fn logout(&self) -> Result<(), ApiError> {
         self.client().logout().await;
         *self.name() = None;
+        *self.user_id_mut() = None;
         Ok(())
     }
 
@@ -194,8 +200,18 @@ impl AbstractPlay {
         if dev { &self.saved_dev } else { &self.saved }
     }
 
-    fn client(&self) -> Client {
+    pub(crate) fn client(&self) -> Client {
         self.client_mut().clone()
+    }
+
+    /// The signed-in player's Cognito `sub`, when we have one.
+    pub(crate) fn user_id(&self) -> Option<String> {
+        self.user_id_mut().clone()
+    }
+
+    /// The name the lobby shows for the signed-in player.
+    pub(crate) fn username(&self) -> Option<String> {
+        self.name().clone()
     }
 
     fn client_mut(&self) -> MutexGuard<'_, Client> {
@@ -205,9 +221,13 @@ impl AbstractPlay {
     fn name(&self) -> MutexGuard<'_, Option<String>> {
         self.name.lock().unwrap_or_else(|e| e.into_inner())
     }
+
+    fn user_id_mut(&self) -> MutexGuard<'_, Option<String>> {
+        self.user_id.lock().unwrap_or_else(|e| e.into_inner())
+    }
 }
 
-fn ap_error(e: howdah_abstractplay::Error) -> ApiError {
+pub(crate) fn ap_error(e: howdah_abstractplay::Error) -> ApiError {
     let kind = match e {
         howdah_abstractplay::Error::Network(_) => ErrorKind::Network,
         howdah_abstractplay::Error::Data(_) => ErrorKind::Illegal,

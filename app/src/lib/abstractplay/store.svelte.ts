@@ -1,6 +1,6 @@
 // The abstractplay.com lobby, shared by its homepage and the panels
-// opened from it. Opening a game loads its record onto a Howdah board
-// (a review; moves are not sent yet).
+// opened from it. A game can be reviewed from its record, or played:
+// the lobby's player opens a seat, and moves the user commits are sent.
 import { api, errorMessage } from '../api';
 import type { AbstractPlayLobby } from '../bindings/AbstractPlayLobby';
 import type { AbstractPlayStatus } from '../bindings/AbstractPlayStatus';
@@ -36,6 +36,8 @@ function dedup<T extends { id: string }>(rows: T[]): T[] {
 }
 
 type Opener = (record: string, loading: string) => Promise<string | null>;
+/** Sits at a game (or watches it, when this account isn't seated). */
+type Player = (id: string) => Promise<string | null>;
 
 class AbstractPlayStore {
   /** Who is logged in; undefined until the backend says. */
@@ -56,6 +58,7 @@ class AbstractPlayStore {
   profiles = $state<Record<string, string>>({});
 
   #opener: Opener = async () => 'No lobby';
+  #player: Player = async () => 'No lobby';
   #navigate: (panel: ApTab) => void = () => {};
   #starts = 0;
 
@@ -83,6 +86,11 @@ class AbstractPlayStore {
 
   setOpener(opener: Opener) {
     this.#opener = opener;
+  }
+
+  /** How Play opens a seat. The lobby sets this. */
+  setPlayer(player: Player) {
+    this.#player = player;
   }
 
   setNavigator(navigate: (panel: ApTab) => void) {
@@ -238,6 +246,19 @@ class AbstractPlayStore {
         record,
         completed ? 'Opening the finished game…' : 'Opening the game from abstractplay.com…',
       );
+    } catch (e) {
+      this.error = errorMessage(e);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** Sits at `id` and follows it. Moves committed on that board are sent. */
+  async playGame(id: string) {
+    this.busy = true;
+    this.error = null;
+    try {
+      this.error = await this.#player(id);
     } catch (e) {
       this.error = errorMessage(e);
     } finally {

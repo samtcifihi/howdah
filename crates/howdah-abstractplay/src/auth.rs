@@ -29,6 +29,8 @@ pub struct Tokens {
     pub refresh_token: Option<String>,
     /// Cognito's user id for the SRP user, which may be the login name.
     pub username: String,
+    /// The `sub` claim: a player's id. `None` when the token has none.
+    pub user_id: Option<String>,
 }
 
 /// Signs in with the login name and password, against one Cognito app
@@ -129,7 +131,8 @@ fn tokens_from(
     let username = jwt_claim(&id_token, "cognito:username")
         .or_else(|| jwt_claim(&id_token, "name"))
         .unwrap_or_else(|| fallback_name.to_string());
-    Ok(Tokens { id_token, access_token, refresh_token, username })
+    let user_id = jwt_claim(&id_token, "sub");
+    Ok(Tokens { id_token, access_token, refresh_token, username, user_id })
 }
 
 fn string_map(value: Option<&Value>) -> Result<HashMap<String, String>, Error> {

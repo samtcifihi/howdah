@@ -1,9 +1,10 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { api } from './api';
+  import { api, errorMessage } from './api';
   import { settings, type MoveTimes } from './settings.svelte';
   import type { NodeId } from './bindings/NodeId';
   import type { SessionView } from './bindings/SessionView';
+  import { abstractplay } from './abstractplay/store.svelte';
 
   interface Props {
     view: SessionView;
@@ -78,6 +79,54 @@
       box.blur();
     }
   }
+
+  const gameNoteId = $derived(view.gameInfo.abstractPlayId);
+  let gameNote = $state('');
+  let gameNoteLoaded = $state<string | null>(null);
+  let gameNoteError = $state<string | null>(null);
+  let gameNoteBusy = $state(false);
+
+  $effect(() => {
+    if (!gameNoteId) return;
+    return abstractplay.start();
+  });
+
+  $effect(() => {
+    const id = gameNoteId;
+    const who = abstractplay.user ?? '';
+    gameNote = '';
+    gameNoteLoaded = null;
+    gameNoteError = null;
+    if (!id || !who) return;
+    let gone = false;
+    void api
+      .abstractPlayGameNotes(id)
+      .then((notes) => {
+        if (gone || (abstractplay.user ?? '') !== who) return;
+        gameNote = notes.note;
+        gameNoteLoaded = notes.note;
+      })
+      .catch((e) => {
+        if (!gone && (abstractplay.user ?? '') === who) gameNoteError = errorMessage(e);
+      });
+    return () => {
+      gone = true;
+    };
+  });
+
+  async function saveGameNote() {
+    if (!gameNoteId) return;
+    gameNoteBusy = true;
+    gameNoteError = null;
+    try {
+      await api.abstractPlaySetGameNote(gameNoteId, gameNote);
+      gameNoteLoaded = gameNote;
+    } catch (e) {
+      gameNoteError = errorMessage(e);
+    } finally {
+      gameNoteBusy = false;
+    }
+  }
 </script>
 
 <div class="below-moves">
@@ -112,6 +161,31 @@
       onfocus={() => (focused = true)}
       onblur={save}
       {onkeydown}></textarea>
+    {#if gameNoteId}
+      <label class="note-label" for="ap-game-note">Game note</label>
+      {#if !abstractplay.user}
+        <p class="hint">Log in to read or edit the note on this game.</p>
+      {:else}
+        <textarea
+          id="ap-game-note"
+          bind:value={gameNote}
+          rows="3"
+          aria-label="Private note on this game"
+          placeholder="Private note on this game"></textarea>
+        {#if gameNoteError}<p class="hint warn" role="alert">{gameNoteError}</p>{/if}
+        <button
+          class="primary note-save"
+          onclick={saveGameNote}
+          disabled={gameNoteBusy || gameNoteLoaded == null || gameNote === gameNoteLoaded}
+        >
+          {gameNoteBusy ? 'Saving…' : 'Save note'}
+        </button>
+        <p class="hint">
+          Private to you, and tied to this game rather than to a move. It is lost when a finished game is first cleared
+          from your list.
+        </p>
+      {/if}
+    {/if}
   </details>
 </div>
 
@@ -177,5 +251,21 @@
     color: inherit;
     border: 1px solid var(--border);
     border-radius: 4px;
+  }
+  .note-label {
+    margin-top: 4px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .note-save {
+    align-self: flex-start;
+  }
+  .hint {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .hint.warn {
+    color: var(--warn);
   }
 </style>

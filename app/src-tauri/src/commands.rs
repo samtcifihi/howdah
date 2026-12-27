@@ -578,6 +578,20 @@ pub async fn abstractplay_set_game_note(
 }
 
 #[tauri::command]
+pub async fn abstractplay_play(
+    state: State<'_, Backend>,
+    session: SessionId,
+    id: String,
+) -> Result<(), ApiError> {
+    state.abstractplay_play(session, &id).await
+}
+
+#[tauri::command]
+pub fn abstractplay_game_session(state: State<Backend>, id: String) -> Option<SessionId> {
+    state.abstractplay_game_session(&id)
+}
+
+#[tauri::command]
 pub async fn gameroom_games(state: State<'_, Backend>) -> Result<GameroomGames, ApiError> {
     state.gameroom_games().await
 }

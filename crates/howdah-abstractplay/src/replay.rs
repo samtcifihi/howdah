@@ -82,6 +82,51 @@ pub fn record_from_game(game: &Value, ratings: &Ratings, site: &str) -> Result<S
     Ok(record.to_record())
 }
 
+/// The moves of `game`, in Howdah notation, and where the game started.
+/// `stack_len` is the server's frame count: the `moveNumber` to send with
+/// the next move. `side` is who moves next, when the game is not over.
+pub fn played(game: &Value) -> Result<Played, Error> {
+    let state = state_of(game)?;
+    let frames = state
+        .get("stack")
+        .and_then(Value::as_array)
+        .ok_or_else(|| Error::Data("the game has no move stack".into()))?;
+    if frames.is_empty() {
+        return Err(Error::Data("the game has no move stack".into()));
+    }
+    let mut game_played = replay(frames)?;
+    if game_played.result().is_none()
+        && let Some(result) = external_result(game, &state)
+    {
+        let _ = game_played.end_game(result);
+    }
+    let start = game_played.start_position().cloned();
+    let start_move = if start.is_some() { 2 } else { 0 };
+    let side = game_played.result().is_none().then(|| game_played.current_position().side_to_move());
+    Ok(Played {
+        moves: game_played.moves().iter().map(|m| m.notation()).filter(|n| n != "pass").collect(),
+        start,
+        start_move,
+        result: game_played.result(),
+        stack_len: frames.len(),
+        side,
+    })
+}
+
+/// What [`played`] read off a game.
+#[derive(Clone, Debug)]
+pub struct Played {
+    pub moves: Vec<String>,
+    pub start: Option<howdah_arimaa::Position>,
+    /// `2` when `start` is set (Endless Endgame's first step is `2g` or
+    /// `2s`), otherwise `0`.
+    pub start_move: u32,
+    pub result: Option<GameResult>,
+    pub stack_len: usize,
+    /// Who is to move. `None` once the game has a result.
+    pub side: Option<Color>,
+}
+
 fn replay(frames: &[Value]) -> Result<Game, Error> {
     let start_board = board_of(&frames[0])?;
     let start_side = player_color(flex_player(&frames[0], "currplayer")?)?;
@@ -368,5 +413,10 @@ mod tests {
         assert!(record.contains("2g "), "{record}");
         let parsed = GameRecord::parse(&record).expect("the record loads");
         assert!(parsed.tree.main_game().ply_count() > 10);
+        let played = played(&game(include_str!("../tests/fixtures/eee-game.json"))).unwrap();
+        assert!(played.start.is_some());
+        assert_eq!(played.start_move, 2);
+        assert!(played.result.is_some());
+        assert!(played.stack_len > played.moves.len());
     }
 }

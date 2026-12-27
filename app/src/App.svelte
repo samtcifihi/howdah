@@ -64,7 +64,8 @@
   import type { PositionSpec } from './lib/bindings/PositionSpec';
   import ChatPanel from './lib/ChatPanel.svelte';
   import GameComments from './lib/GameComments.svelte';
-  import ApNotes from './lib/abstractplay/Notes.svelte';
+  import PlayerNoteDialog from './lib/abstractplay/PlayerNoteDialog.svelte';
+  import { abstractplay } from './lib/abstractplay/store.svelte';
   import CloseWindowDialog from './lib/CloseWindowDialog.svelte';
   import PlayerBar from '@howdah/board/PlayerBar.svelte';
   import GameLimits from './lib/GameLimits.svelte';
@@ -143,6 +144,17 @@
   let closing = $state<{ reason: string; confirm: string; answer: (close: boolean) => void } | null>(null);
   /** The arimaa.com game this session follows, if any. */
   let watch = $state<WatchView | null>(null);
+  /** A player's note, opened from their name on an Abstract Play board. */
+  let noteSeat = $state<{ gameId: string; side: Color; name: string } | null>(null);
+  /** This window is its own page, so the lobby's login has to be asked here too. */
+  const abstractPlayGame = $derived(view?.gameInfo.abstractPlayId ?? null);
+  $effect(() => {
+    if (!abstractPlayGame) return;
+    return abstractplay.start();
+  });
+  $effect(() => {
+    if (noteSeat && noteSeat.gameId !== abstractPlayGame) noteSeat = null;
+  });
   /** The lobby's lists, from its poll. */
   let lobbyLists = $state<GameroomGames | null>(null);
   /** The other game windows, for Next game. */
@@ -1013,6 +1025,16 @@
     });
   }
 
+  /** A private note on that seat. Your own name does nothing. */
+  function openPlayerNote(side: Color) {
+    const gameId = view?.gameInfo.abstractPlayId;
+    if (!gameId || !view) return;
+    const name = (view.players?.[side].name ?? view.tagNames[side === 'gold' ? 0 : 1] ?? '').trim();
+    const me = abstractplay.user?.trim().toLowerCase();
+    if (!name || (me != null && name.toLowerCase() === me)) return;
+    noteSeat = { gameId, side, name };
+  }
+
   function commit() {
     if (!view) return;
     // Sending the live move cuts the word off, including "zero". A move
@@ -1229,7 +1251,18 @@
       e.preventDefault();
       return;
     }
-    if (!view || editing || record != null || showNewGame || showEngines || showGameEnd || showHelp || closing) return;
+    if (
+      !view ||
+      editing ||
+      record != null ||
+      showNewGame ||
+      showEngines ||
+      showGameEnd ||
+      showHelp ||
+      closing ||
+      noteSeat
+    )
+      return;
     const target = e.target as HTMLElement;
     if (target.closest('input, textarea, select')) return;
     const shortcut = shortcutFor(e);
@@ -1266,6 +1299,7 @@
           {now}
           {theme}
           away={watch?.away[top === 'gold' ? 0 : 1] ?? false}
+          onName={view.gameInfo.abstractPlayId ? openPlayerNote : undefined}
         />
       {/if}
       <div class="board-wrap" class:with-bar={analysisOpen && !solving}>
@@ -1326,6 +1360,7 @@
               {theme}
               away={watch?.away[bottom === 'gold' ? 0 : 1] ?? false}
               mirrored={perspective === 'neutral'}
+              onName={view.gameInfo.abstractPlayId ? openPlayerNote : undefined}
             />
           </div>
           {#if turnActive}
@@ -1350,11 +1385,6 @@
       {#if view?.gameInfo.gameId && !view.puzzle && (!watch || watch.finishedId)}
         {#key view.gameInfo.gameId}
           <GameComments gid={view.gameInfo.gameId} {view} opened={handOff?.gameroom} />
-        {/key}
-      {/if}
-      {#if view?.gameInfo.abstractPlayId && !view.puzzle}
-        {#key view.gameInfo.abstractPlayId}
-          <ApNotes gameId={view.gameInfo.abstractPlayId} />
         {/key}
       {/if}
       {#if message}<div class="message" role="status">{message}</div>{/if}
@@ -1643,6 +1673,14 @@
 {/if}
 {#if showHelp}
   <HelpDialog onClose={() => (showHelp = false)} />
+{/if}
+{#if noteSeat}
+  <PlayerNoteDialog
+    gameId={noteSeat.gameId}
+    side={noteSeat.side}
+    name={noteSeat.name}
+    onClose={() => (noteSeat = null)}
+  />
 {/if}
 
 <style>

@@ -33,8 +33,8 @@ game archive offline. It runs on Windows, Linux and macOS.
 - Sign in with an Abstract Play account. Remembering the login stores a
   refresh token on this computer, not the password.
 - Start a correspondence challenge or a live table, including Endless
-  Endgame, Free setup and Dicey moves, and open a game on a Howdah board
-  to review it.
+  Endgame, Free setup and Dicey moves, and play it on a Howdah board.
+  Moves you commit are sent; the other side's moves arrive by polling.
 
 ![A player's page on arimaa.com: rating, record and streak, the rating chart since the account joined, and its games by how they ended](docs/images/player-page.png)
 
@@ -173,10 +173,11 @@ has new versions, and [CHANGELOG.md](CHANGELOG.md) what changed.
 - **arimaa.com:** click *arimaa.com* in the sidebar and log in with your
   gameroom account to play, watch, chat or start games.
 - **abstractplay.com:** the next sidebar entry. Log in with an Abstract
-  Play account (or the dev server, from the checkbox) to challenge and
-  to accept games. Ratings are the ones from Abstract Play's daily
-  statistics. Opening a game reviews it, with that game's notes under
-  the board; sending moves is not in yet. Chat is the Abstract Play
+  Play account (or the dev server, from the checkbox) to challenge, accept
+  and play. Ratings are the ones from Abstract Play's daily statistics.
+  Play sits you at a game and sends your moves. A game note is under
+  Annotate; click a player's name for a note on them. In-game chat counts
+  toward 4000 characters. The Chat room button opens the Abstract Play
   Discord.
 - **Play an engine:** install Sharp and Clew from *Home* (or any engine from
   *Engines*), then start a *New game* with an engine on one side.

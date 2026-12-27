@@ -454,6 +454,22 @@
     else void focusGameWindow(id);
   }
 
+  /** Opens a seat at Abstract Play game `id`. A board already following
+   * it is shown instead, and takes the seat if it was only watching. */
+  async function playAbstractPlay(id: string): Promise<string | null> {
+    const existing = await api.abstractPlayGameSession(id).catch(() => null);
+    if (existing != null) {
+      try {
+        if (games.watches[existing]?.side == null) await apiFor(existing).abstractPlayPlay(id);
+        showListed(existing);
+        return null;
+      } catch (e) {
+        return errorMessage(e);
+      }
+    }
+    return openNew((a) => a.abstractPlayPlay(id), null, 'Taking your seat on abstractplay.com…');
+  }
+
   /** Closes docked board `id`, after its own question if closing would
    * stop a match or leave a game. */
   function closeDocked(id: SessionId) {
@@ -541,6 +557,7 @@
     gameroom.setNavigator(openGameroomPanel);
     gameroom.setBoards(games);
     abstractplay.setOpener((record, loading) => openNew((a) => a.loadGame(record), null, loading));
+    abstractplay.setPlayer(playAbstractPlay);
     abstractplay.setNavigator(openAbstractPlayPanel);
     const stopAbstractPlay = abstractplay.start();
     // The store passes on the lobby poll's lists (`lobbyGames`).

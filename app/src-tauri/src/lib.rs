@@ -7,6 +7,7 @@
 mod abstractplay;
 pub mod analysis_file;
 mod analysis_link;
+mod aplay;
 pub mod backend;
 pub mod base;
 mod chat_archive;
@@ -200,6 +201,8 @@ pub fn run() {
             commands::abstractplay_set_player_note,
             commands::abstractplay_game_notes,
             commands::abstractplay_set_game_note,
+            commands::abstractplay_play,
+            commands::abstractplay_game_session,
             commands::gameroom_games,
             commands::gameroom_last_games,
             commands::app_version,

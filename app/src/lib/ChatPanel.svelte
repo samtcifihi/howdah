@@ -17,6 +17,13 @@
   /** Only players can write, also after the game, until the server
    * clears the table away or the user leaves. */
   const canSend = $derived(watch.chatOpen);
+  /** Abstract Play counts a chat line in UTF-16, and cuts it at 4000. */
+  const ap = $derived(view.gameInfo.abstractPlayId != null);
+  const CHAT_MAX = 4000;
+  const units = $derived(text.length);
+  const over = $derived(ap && units > CHAT_MAX);
+  const showCount = $derived(ap && (units >= 3600 || over));
+  const site = $derived(ap ? 'Abstract Play' : 'arimaa.com');
 
   const name = (side: 'gold' | 'silver' | null) =>
     side == null ? '' : (view.players?.[side].name ?? (side === 'gold' ? 'Gold' : 'Silver'));
@@ -29,7 +36,7 @@
 
   async function send(e: SubmitEvent) {
     e.preventDefault();
-    if (!text.trim() || sending) return;
+    if (!text.trim() || sending || over) return;
     sending = true;
     error = null;
     try {
@@ -58,11 +65,17 @@
   {#if canSend}
     <form onsubmit={send}>
       <input bind:value={text} placeholder="Message" aria-label="Chat message" autocomplete="off" />
-      <button type="submit" disabled={sending || !text.trim()}>Send</button>
+      <button type="submit" disabled={sending || !text.trim() || over}>Send</button>
     </form>
+    {#if showCount}
+      <p class="count" class:over>{units}/{CHAT_MAX}</p>
+    {/if}
+    {#if over}
+      <p class="extra">Extra: <mark>{text.slice(CHAT_MAX)}</mark></p>
+    {/if}
   {:else if watch.side != null}
     <!-- In place of the message box once the server closes the table. -->
-    <div class="closed" role="status">arimaa.com has closed this game's chat.</div>
+    <div class="closed" role="status">{site} has closed this game's chat.</div>
   {/if}
   {#if error}<div class="error" role="alert">{error}</div>{/if}
 </section>
@@ -138,5 +151,16 @@
   .error {
     color: var(--warn);
     font-size: 12px;
+  }
+  .count,
+  .extra {
+    margin: 0;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .count.over,
+  .extra mark {
+    color: var(--warn);
+    background: none;
   }
 </style>

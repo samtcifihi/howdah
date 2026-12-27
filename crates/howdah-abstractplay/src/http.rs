@@ -13,7 +13,7 @@ use crate::error::Error;
 use crate::lobby::{self, LobbySnapshot};
 use crate::ratings::{self, Ratings};
 use crate::replay;
-use crate::{API_ROOT, DEV_API_ROOT, DEV_COGNITO_CLIENT_ID, DEV_COGNITO_POOL_ID, GAME_NOTE_MAX, META_GAME};
+use crate::{API_ROOT, DEV_API_ROOT, DEV_COGNITO_CLIENT_ID, DEV_COGNITO_POOL_ID, META_GAME};
 
 const TIMEOUT: Duration = Duration::from_secs(45);
 
@@ -79,6 +79,9 @@ pub struct LoggedIn {
     /// A name to show. The dashboard's own name when it has one, otherwise
     /// the Cognito login name.
     pub name: String,
+    /// Cognito `sub`, which is a player's id on a game. Absent when the
+    /// token has none; seating then falls back to the name.
+    pub user_id: Option<String>,
     pub refresh_token: Option<String>,
 }
 
@@ -153,6 +156,14 @@ impl Client {
         replay::record_from_game(game, &book, self.site.record_site())
     }
 
+    /// The game as a seat sees it: moves, clocks, comments and whether it
+    /// has ended. The authenticated document is preferred, because comments
+    /// and the private note ride on it.
+    pub async fn playing(&self, id: &str) -> Result<crate::play::Playing, Error> {
+        let (body, book) = tokio::join!(self.load_raw(id), async { self.ratings_book().await });
+        crate::play::playing_of(&body?, &book)
+    }
+
     /// The note on a game, and the two seats. Tries the signed-in copy
     /// first (that is the one that carries the note), then the public
     /// copy, for a game in progress and then a finished one.
@@ -176,12 +187,10 @@ impl Client {
         })
     }
 
-    /// Saves the signed-in player's note on a game. The limit is
-    /// [`GAME_NOTE_MAX`] UTF-16 code units. An empty note clears it.
+    /// Saves the signed-in player's note on a game. The website shows a
+    /// small counter, but the server does not enforce it, so this doesn't
+    /// either. An empty note clears it.
     pub async fn set_game_note(&self, id: &str, note: &str) -> Result<(), Error> {
-        if crate::note_units(note) > GAME_NOTE_MAX {
-            return Err(Error::Data(format!("a game note is at most {GAME_NOTE_MAX} characters")));
-        }
         self.auth("update_note", json!({ "gameId": id, "note": note })).await?;
         Ok(())
     }
@@ -265,6 +274,76 @@ impl Client {
         Ok(())
     }
 
+    /// Sends a move. Arena games go to `submit_arena_move`; correspondence
+    /// to `submit_move` with `moveNumber` (the stack length before the
+    /// move). `movement` is [`crate::move_for_server`], or `resign`.
+    pub async fn submit_turn(
+        &self,
+        id: &str,
+        movement: &str,
+        move_number: usize,
+        arena: bool,
+    ) -> Result<(), Error> {
+        if arena {
+            self.auth(
+                "submit_arena_move",
+                json!({ "metaGame": META_GAME, "id": id, "move": movement, "cbit": 0 }),
+            )
+            .await?;
+        } else {
+            self.auth(
+                "submit_move",
+                json!({
+                    "id": id,
+                    "metaGame": META_GAME,
+                    "move": movement,
+                    "draw": "",
+                    "cbit": 0,
+                    "moveNumber": move_number,
+                }),
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
+    /// Resigns. The result comes back on the next read of the game.
+    pub async fn resign(&self, id: &str, move_number: usize, arena: bool) -> Result<(), Error> {
+        self.submit_turn(id, "resign", move_number, arena).await
+    }
+
+    /// Sends a chat line. Longer than [`crate::CHAT_MAX`] UTF-16 code units
+    /// is refused here; the server would cut it.
+    pub async fn submit_comment(
+        &self,
+        id: &str,
+        comment: &str,
+        move_number: i64,
+        players: &[(&str, &str)],
+    ) -> Result<(), Error> {
+        let comment = comment.trim();
+        if comment.is_empty() {
+            return Err(Error::Data("type a message first".into()));
+        }
+        if crate::note_units(comment) > crate::CHAT_MAX {
+            return Err(Error::Data(format!("a chat message is at most {} characters", crate::CHAT_MAX)));
+        }
+        let players: Vec<Value> =
+            players.iter().map(|(id, name)| json!({ "id": id, "name": name })).collect();
+        self.auth(
+            "submit_comment",
+            json!({
+                "id": id,
+                "metaGame": META_GAME,
+                "comment": comment,
+                "moveNumber": move_number,
+                "players": players,
+            }),
+        )
+        .await?;
+        Ok(())
+    }
+
     async fn ratings_book(&self) -> Ratings {
         {
             let guard = self.ratings.lock().await;
@@ -305,6 +384,12 @@ impl Client {
     /// `get_game` for a note. The authenticated document is preferred,
     /// because the note is not on the public one.
     async fn load_game(&self, id: &str) -> Result<Value, Error> {
+        let body = self.load_raw(id).await?;
+        game_body(body).ok_or_else(|| Error::Data("the game was not found".into()))
+    }
+
+    /// `get_game`, keeping the top-level fields (comments sit beside `game`).
+    async fn load_raw(&self, id: &str) -> Result<Value, Error> {
         let mut last = Error::Data("the game was not found".into());
         let signed_in = self.signed_in();
         for cbit in [0, 1] {
@@ -318,8 +403,8 @@ impl Client {
                 };
                 match result {
                     Ok(body) => {
-                        if let Some(game) = game_body(body) {
-                            return Ok(game);
+                        if game_body(body.clone()).is_some() {
+                            return Ok(body);
                         }
                     }
                     Err(e) => last = e,
@@ -332,7 +417,7 @@ impl Client {
     async fn finish(&self, tokens: Tokens) -> Result<LoggedIn, Error> {
         *self.token.lock().await = Some(tokens.id_token);
         let name = self.me_name().await.unwrap_or(tokens.username);
-        Ok(LoggedIn { name, refresh_token: tokens.refresh_token })
+        Ok(LoggedIn { name, user_id: tokens.user_id, refresh_token: tokens.refresh_token })
     }
 
     async fn me_name(&self) -> Option<String> {
