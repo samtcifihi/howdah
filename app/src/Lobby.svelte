@@ -3,14 +3,14 @@
   // icons and boards) lists the panels: Home (new games, an analysis
   // board, opening a record, the position editor and puzzles), arimaa.com
   // (lib/gameroom/) with the arimaa.com panels opened from its overview
-  // under it, Engine tests with the tests opened under it, the open
-  // boards, and Engines, Settings and Help. A board is a session: docked
-  // here as a panel (an iframe of the game window's page; lib/frames.ts)
-  // or in a game window of its own, and it can move between the two
-  // (docs/WINDOWS.md). Engine tests run in their own daemon
-  // (docs/TOURNAMENTS.md). Notifications about arimaa.com (invitations,
-  // postal moves due) live here, so they come once, also while it's
-  // hidden.
+  // under it, abstractplay.com (lib/abstractplay/) the same way, Engine
+  // tests with the tests opened under it, the open boards, and Engines,
+  // Settings and Help. A board is a session: docked here as a panel (an
+  // iframe of the game window's page; lib/frames.ts) or in a game window
+  // of its own, and it can move between the two (docs/WINDOWS.md). Engine
+  // tests run in their own daemon (docs/TOURNAMENTS.md). Notifications
+  // about arimaa.com (invitations, postal moves due) live here, so they
+  // come once, also while it's hidden.
   import { onMount, tick, untrack } from 'svelte';
   import { analysisEngine } from './lib/analysis';
   import { type Api, api, apiFor, errorMessage } from './lib/api';
@@ -42,6 +42,11 @@
   import GameroomPanel from './lib/gameroom/GameroomPanel.svelte';
   import GameroomScreen from './lib/gameroom/GameroomScreen.svelte';
   import NewGameroomGameDialog from './lib/gameroom/NewGameDialog.svelte';
+  import AbstractPlayPanel from './lib/abstractplay/Panel.svelte';
+  import AbstractPlayScreen from './lib/abstractplay/Screen.svelte';
+  import AbstractPlayChallengeDialog from './lib/abstractplay/ChallengeDialog.svelte';
+  import AbstractPlayDiscordDialog from './lib/abstractplay/DiscordDialog.svelte';
+  import { AP_PANELS, type ApTab, abstractplay, profileId as apProfileId } from './lib/abstractplay/store.svelte';
   import { chatroom } from './lib/gameroom/chatroom.svelte';
   import { livePreviews } from './lib/gameroom/livePreview.svelte';
   import { playerPages } from './lib/gameroom/player.svelte';
@@ -109,6 +114,10 @@
       return player != null ? playerPages.username(player) != null : GAMEROOM_PANELS.some((g) => g.id === p);
     }),
   );
+  function isApPanel(p: string): p is ApTab {
+    return p === 'players' || p === 'watch' || p === 'finished' || p.startsWith('profile:');
+  }
+  let abstractplayOpen = $state(readList('lobby.abstractplayPanels').filter((p): p is ApTab => isApPanel(p)));
   let testsOpen = $state(readList('lobby.testPanels'));
   /** The opened tests' names, for the sidebar while the daemon is away. */
   let testNames = $state<Record<string, string>>(readNames());
@@ -134,6 +143,7 @@
     api.setDefaultSetup(settings.defaultSetup).catch(() => {});
   });
   $effect(() => savePref('lobby.gameroomPanels', JSON.stringify(gameroomOpen)));
+  $effect(() => savePref('lobby.abstractplayPanels', JSON.stringify(abstractplayOpen)));
   $effect(() => savePref('lobby.testPanels', JSON.stringify(testsOpen)));
 
   /** The panel shown before the current one, to go back to when it
@@ -165,10 +175,11 @@
   /** Whether panel `key` can be shown now. */
   function exists(key: string): boolean {
     if (key.startsWith('gameroom:')) return gameroomOpen.includes(key.slice(9) as GameroomTab);
+    if (key.startsWith('abstractplay:')) return abstractplayOpen.includes(key.slice('abstractplay:'.length) as ApTab);
     if (key.startsWith('test:')) return testsOpen.includes(key.slice(5));
     if (key.startsWith('board:')) return games.docked.includes(Number(key.slice(6)));
     if (key === 'puzzles') return puzzlesOpen;
-    return ['home', 'games', 'gameroom', 'tests', 'engines', 'settings', 'help'].includes(key);
+    return ['home', 'games', 'gameroom', 'abstractplay', 'tests', 'engines', 'settings', 'help'].includes(key);
   }
 
   function openPuzzles() {
@@ -193,6 +204,16 @@
     if (player != null) playerPages.remove(player);
     gameroomOpen = gameroomOpen.filter((p) => p !== panel);
     leave(`gameroom:${panel}`, 'gameroom');
+  }
+
+  function openAbstractPlayPanel(panel: ApTab) {
+    if (!abstractplayOpen.includes(panel)) abstractplayOpen = [...abstractplayOpen, panel];
+    select(`abstractplay:${panel}`);
+  }
+
+  function closeAbstractPlayPanel(panel: ApTab) {
+    abstractplayOpen = abstractplayOpen.filter((p) => p !== panel);
+    leave(`abstractplay:${panel}`, 'abstractplay');
   }
 
   function openTest(id: string) {
@@ -519,6 +540,9 @@
     gameroom.setOpener(openGameroom);
     gameroom.setNavigator(openGameroomPanel);
     gameroom.setBoards(games);
+    abstractplay.setOpener((record, loading) => openNew((a) => a.loadGame(record), null, loading));
+    abstractplay.setNavigator(openAbstractPlayPanel);
+    const stopAbstractPlay = abstractplay.start();
     // The store passes on the lobby poll's lists (`lobbyGames`).
     const stopGameroom = gameroom.start(lobbyGames);
     const stopChatroom = chatroom.start();
@@ -555,6 +579,7 @@
       stopFollowing();
       stopTourney();
       stopGameroom();
+      stopAbstractPlay();
       stopChatroom();
       stopFrames();
       stopFocus();
@@ -609,7 +634,14 @@
   );
   const isDockedBoard = (w: ListedWindow) => games.docked.includes(w.id);
 
-  const anyDialog = $derived(showNewGame || showRecord || closing != null || gameroom.newGame != null);
+  const anyDialog = $derived(
+    showNewGame ||
+      showRecord ||
+      closing != null ||
+      gameroom.newGame != null ||
+      abstractplay.newGame ||
+      abstractplay.discord,
+  );
 
   /** The sidebar's entries in order, as Alt+↑/↓ and Alt+1–9 go through
    * them (boards in windows aren't panels here, so they're left out). */
@@ -619,6 +651,8 @@
     'games',
     'gameroom',
     ...gameroomOpen.map((p) => `gameroom:${p}`),
+    'abstractplay',
+    ...abstractplayOpen.map((p) => `abstractplay:${p}`),
     'tests',
     ...testsOpen.map((id) => `test:${id}`),
     ...listed.filter(isDockedBoard).map((w) => `board:${w.id}`),
@@ -678,6 +712,14 @@
       badgeTitle: 'Invitations and postal games waiting on you',
       // Known to be logged out (not while the backend hasn't said yet).
       offline: gameroom.user === null,
+    },
+    {
+      id: 'abstractplay',
+      label: 'abstractplay.com',
+      icon: 'globe',
+      badge: 0,
+      badgeTitle: '',
+      offline: abstractplay.user === null,
     },
     { id: 'tests', label: 'Engine tests', icon: 'flask', badge: tourney.playing, badgeTitle: 'Test games playing now' },
   ]);
@@ -782,6 +824,28 @@
                       id === 'chat' && chatroom.inRoom ? 'Leave the chat room and close it' : `Close ${label}`,
                       () => closeGameroomPanel(id),
                     )}
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+            {#if item.id === 'abstractplay' && abstractplayOpen.length > 0}
+              <ul class="sub" aria-label="abstractplay.com panels">
+                {#each abstractplayOpen as id (id)}
+                  {@const profile = apProfileId(id)}
+                  {@const p = profile != null ? null : AP_PANELS.find((g) => g.id === id)}
+                  {@const label = profile != null ? abstractplay.profileName(profile) : (p?.label ?? id)}
+                  <li class="sub-row" class:on={selected === `abstractplay:${id}`}>
+                    <button
+                      class="sub-item bare"
+                      aria-current={selected === `abstractplay:${id}` ? 'page' : undefined}
+                      onclick={() => select(`abstractplay:${id}`)}
+                      title={collapsed ? `abstractplay.com: ${label}` : undefined}
+                      aria-label="abstractplay.com: {label}"
+                    >
+                      <Icon name={p?.icon ?? 'user'} size={16} />
+                      {#if !collapsed}<span class="label">{label}</span>{/if}
+                    </button>
+                    {@render closeButton(`Close ${label}`, () => closeAbstractPlayPanel(id))}
                   </li>
                 {/each}
               </ul>
@@ -920,6 +984,11 @@
         {:else if selected.startsWith('gameroom:')}
           {@const panel = selected.slice(9) as GameroomTab}
           {#key panel}<GameroomPanel {panel} onClose={() => closeGameroomPanel(panel)} />{/key}
+        {:else if selected === 'abstractplay'}
+          <AbstractPlayScreen />
+        {:else if selected.startsWith('abstractplay:')}
+          {@const panel = selected.slice('abstractplay:'.length) as ApTab}
+          {#key panel}<AbstractPlayPanel {panel} onClose={() => closeAbstractPlayPanel(panel)} />{/key}
         {:else if selected === 'tests'}
           <TestsScreen {engines} onOpenTest={openTest} />
         {:else if selected.startsWith('test:')}
@@ -991,6 +1060,12 @@
 {/if}
 {#if gameroom.newGame}
   <NewGameroomGameDialog initial={gameroom.newGame} onClose={() => (gameroom.newGame = null)} />
+{/if}
+{#if abstractplay.newGame}
+  <AbstractPlayChallengeDialog onClose={() => (abstractplay.newGame = false)} />
+{/if}
+{#if abstractplay.discord}
+  <AbstractPlayDiscordDialog onClose={() => (abstractplay.discord = false)} />
 {/if}
 {#if closing}
   <CloseWindowDialog

@@ -1,9 +1,10 @@
-//! Tauri shell over `howdah-arimaa`, `howdah-aei`, `howdah-gameroom` and
-//! `howdah-tourney`'s client:
+//! Tauri shell over `howdah-arimaa`, `howdah-aei`, `howdah-gameroom`,
+//! `howdah-abstractplay` and `howdah-tourney`'s client:
 //! session state, the engine controller, followed gameroom games, commands
 //! and events. Game logic lives in the core crates; this crate only adapts
 //! it for the UI.
 
+mod abstractplay;
 pub mod analysis_file;
 mod analysis_link;
 pub mod backend;
@@ -70,6 +71,7 @@ pub fn run() {
             app.manage(
                 Backend::new(registry, catalog, saved_login, Arc::new(app.handle().clone()))
                     .with_chat_archive_dir(Some(archive_dir))
+                    .with_abstractplay_login(Some(config_dir.join("abstractplay-login.json")))
                     .with_library(Some(games)),
             );
             Ok(())
@@ -186,6 +188,15 @@ pub fn run() {
             commands::gameroom_status,
             commands::gameroom_login,
             commands::gameroom_logout,
+            commands::abstractplay_status,
+            commands::abstractplay_login,
+            commands::abstractplay_logout,
+            commands::abstractplay_lobby,
+            commands::abstractplay_record,
+            commands::abstractplay_challenge,
+            commands::abstractplay_respond,
+            commands::abstractplay_player_note,
+            commands::abstractplay_set_player_note,
             commands::gameroom_games,
             commands::gameroom_last_games,
             commands::app_version,

@@ -7,14 +7,14 @@ use tauri::State;
 use crate::backend::{self, Backend};
 use crate::base::BaseStatus;
 use crate::dto::{
-    AnalysisMode, ApiError, ArchivedTestView, BotInfoView, ChatArchiveDay, ChatArchiveEarlier,
-    ChatArchiveMonth, ChatMessageView, ChatRoomView, EngineCatalogView, EngineIdentity, EngineOption,
-    EngineOutput, EngineSpec, ExplorerView, GameCommentView, GameroomGames, GameroomStatus, LibraryFilter,
-    LibraryPageView, MatchSpec, MoveReplay, NewTestSpec, PastGameView, PlayerGamesView, PlayerMatchView,
-    PlayerProfileView, PlayerRecordView, PositionCheck, PositionSpec, PositionView, PostalGameView,
-    PuzzleGroupView, RatingPointView, RetroAction, ServerBotsView, SessionId, SessionView, SetupStatsView,
-    SpsaStepView, StartedBotView, StepTarget, SystemClock, TestDetailView, TestView, TourneyStatusView,
-    UpdateView, WatchView,
+    AbstractPlayChallengeInput, AbstractPlayLobby, AbstractPlayStatus, AnalysisMode, ApiError,
+    ArchivedTestView, BotInfoView, ChatArchiveDay, ChatArchiveEarlier, ChatArchiveMonth, ChatMessageView,
+    ChatRoomView, EngineCatalogView, EngineIdentity, EngineOption, EngineOutput, EngineSpec, ExplorerView,
+    GameCommentView, GameroomGames, GameroomStatus, LibraryFilter, LibraryPageView, MatchSpec, MoveReplay,
+    NewTestSpec, PastGameView, PlayerGamesView, PlayerMatchView, PlayerProfileView, PlayerRecordView,
+    PositionCheck, PositionSpec, PositionView, PostalGameView, PuzzleGroupView, RatingPointView, RetroAction,
+    ServerBotsView, SessionId, SessionView, SetupStatsView, SpsaStepView, StartedBotView, StepTarget,
+    SystemClock, TestDetailView, TestView, TourneyStatusView, UpdateView, WatchView,
 };
 use crate::library::SetupGroupSpec;
 
@@ -487,6 +487,75 @@ pub async fn gameroom_login(
 #[tauri::command]
 pub async fn gameroom_logout(state: State<'_, Backend>) -> Result<(), ApiError> {
     state.gameroom_logout().await
+}
+
+#[tauri::command]
+pub fn abstractplay_status(state: State<Backend>) -> AbstractPlayStatus {
+    state.abstractplay_status()
+}
+
+#[tauri::command]
+pub async fn abstractplay_login(
+    state: State<'_, Backend>,
+    username: String,
+    password: String,
+    remember: bool,
+) -> Result<AbstractPlayStatus, ApiError> {
+    state.abstractplay_login(&username, &password, remember).await
+}
+
+#[tauri::command]
+pub async fn abstractplay_logout(state: State<'_, Backend>) -> Result<(), ApiError> {
+    state.abstractplay_logout().await
+}
+
+#[tauri::command]
+pub async fn abstractplay_lobby(state: State<'_, Backend>) -> Result<AbstractPlayLobby, ApiError> {
+    state.abstractplay_lobby().await
+}
+
+#[tauri::command]
+pub async fn abstractplay_record(
+    state: State<'_, Backend>,
+    id: String,
+    completed: bool,
+) -> Result<String, ApiError> {
+    state.abstractplay_record(&id, completed).await
+}
+
+#[tauri::command]
+pub async fn abstractplay_challenge(
+    state: State<'_, Backend>,
+    draft: AbstractPlayChallengeInput,
+) -> Result<(), ApiError> {
+    state.abstractplay_challenge(&draft).await
+}
+
+#[tauri::command]
+pub async fn abstractplay_respond(
+    state: State<'_, Backend>,
+    id: String,
+    standing: bool,
+    accept: bool,
+) -> Result<(), ApiError> {
+    state.abstractplay_respond(&id, standing, accept).await
+}
+
+#[tauri::command]
+pub async fn abstractplay_player_note(
+    state: State<'_, Backend>,
+    subject_id: String,
+) -> Result<String, ApiError> {
+    state.abstractplay_player_note(&subject_id).await
+}
+
+#[tauri::command]
+pub async fn abstractplay_set_player_note(
+    state: State<'_, Backend>,
+    subject_id: String,
+    note: String,
+) -> Result<(), ApiError> {
+    state.abstractplay_set_player_note(&subject_id, &note).await
 }
 
 #[tauri::command]

@@ -21,6 +21,9 @@ import type { EngineOutput } from './bindings/EngineOutput';
 import type { EngineSpec } from './bindings/EngineSpec';
 import type { GameroomGames } from './bindings/GameroomGames';
 import type { GameroomStatus } from './bindings/GameroomStatus';
+import type { AbstractPlayChallengeInput } from './bindings/AbstractPlayChallengeInput';
+import type { AbstractPlayLobby } from './bindings/AbstractPlayLobby';
+import type { AbstractPlayStatus } from './bindings/AbstractPlayStatus';
 import type { MatchSpec } from './bindings/MatchSpec';
 import type { MoveReplay } from './bindings/MoveReplay';
 import type { NewTestSpec } from './bindings/NewTestSpec';
@@ -321,6 +324,24 @@ function makeApi(sid: () => SessionId | null) {
     gameroomLogin: (username: string, password: string, remember: boolean) =>
       invoke<GameroomStatus>('gameroom_login', { username, password, remember }),
     gameroomLogout: () => invoke<void>('gameroom_logout'),
+    /** Who is logged in to Abstract Play, and the Discord link. */
+    abstractPlayStatus: () => invoke<AbstractPlayStatus>('abstractplay_status'),
+    /** Signs in. An empty password uses the saved refresh token; `remember`
+     * stores that token (obfuscated), not the password. */
+    abstractPlayLogin: (username: string, password: string, remember: boolean) =>
+      invoke<AbstractPlayStatus>('abstractplay_login', { username, password, remember }),
+    abstractPlayLogout: () => invoke<void>('abstractplay_logout'),
+    /** The homepage lists. Public rows need no login. */
+    abstractPlayLobby: () => invoke<AbstractPlayLobby>('abstractplay_lobby'),
+    /** A game's Howdah record, to review on a board. */
+    abstractPlayRecord: (id: string, completed: boolean) => invoke<string>('abstractplay_record', { id, completed }),
+    abstractPlayChallenge: (draft: AbstractPlayChallengeInput) => invoke<void>('abstractplay_challenge', { draft }),
+    /** Accepts or declines a correspondence challenge. */
+    abstractPlayRespond: (id: string, standing: boolean, accept: boolean) =>
+      invoke<void>('abstractplay_respond', { id, standing, accept }),
+    abstractPlayPlayerNote: (subjectId: string) => invoke<string>('abstractplay_player_note', { subjectId }),
+    abstractPlaySetPlayerNote: (subjectId: string, note: string) =>
+      invoke<void>('abstractplay_set_player_note', { subjectId, note }),
     /** The games being played on arimaa.com now, and the last few finished. */
     gameroomGames: () => invoke<GameroomGames>('gameroom_games'),
     /** The lists as last fetched (by the lobby's poll or a refresh), without

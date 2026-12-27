@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/howdah-arimaa", "crates/howdah-aei", "crates/howdah-gameroom", "crates/howdah-tourney", "crates/howdah-render", "crates/howdah-db", "app/src-tauri"]
+members = ["crates/howdah-arimaa", "crates/howdah-aei", "crates/howdah-gameroom", "crates/howdah-abstractplay", "crates/howdah-tourney", "crates/howdah-render", "crates/howdah-db", "app/src-tauri"]
 
 [workspace.package]
 edition = "2024"
@@ -11,6 +11,7 @@ rust-version = "1.100"
 howdah-arimaa = { path = "crates/howdah-arimaa" }
 howdah-aei = { path = "crates/howdah-aei" }
 howdah-gameroom = { path = "crates/howdah-gameroom" }
+howdah-abstractplay = { path = "crates/howdah-abstractplay" }
 howdah-db = { path = "crates/howdah-db" }
 # The app takes only its client; the crate itself builds with everything.
 howdah-tourney = { path = "crates/howdah-tourney", default-features = false }

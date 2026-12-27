@@ -182,18 +182,24 @@ impl SavedLogin {
     }
 
     /// The saved username and password, if there are any.
-    fn load(&self) -> Option<(String, String)> {
+    pub(crate) fn load(&self) -> Option<(String, String)> {
         let text = std::fs::read_to_string(self.path.as_ref()?).ok()?;
         let v: serde_json::Value = serde_json::from_str(&text).ok()?;
         let username = v.get("username")?.as_str()?.to_string();
         Some((username, deobfuscate(v.get("password")?.as_str()?)?))
     }
 
-    fn username(&self) -> Option<String> {
+    pub(crate) fn username(&self) -> Option<String> {
         self.load().map(|(u, _)| u)
     }
 
-    fn save(&self, username: &str, password: &str) -> std::io::Result<()> {
+    pub(crate) fn save(&self, username: &str, password: &str) -> std::io::Result<()> {
+        self.save_with_note(username, password, "The password is obfuscated, not encrypted.")
+    }
+
+    /// Like [`Self::save`], with the file's own explanation of what
+    /// `password` holds. Abstract Play stores a refresh token there.
+    pub(crate) fn save_with_note(&self, username: &str, password: &str, note: &str) -> std::io::Result<()> {
         let Some(path) = &self.path else { return Ok(()) };
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
@@ -201,7 +207,7 @@ impl SavedLogin {
         let text = serde_json::json!({
             "username": username,
             "password": obfuscate(password),
-            "note": "The password is obfuscated, not encrypted.",
+            "note": note,
         });
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create(true).truncate(true);
@@ -214,7 +220,7 @@ impl SavedLogin {
         Ok(())
     }
 
-    fn forget(&self) {
+    pub(crate) fn forget(&self) {
         if let Some(path) = &self.path {
             let _ = std::fs::remove_file(path);
         }

@@ -2699,3 +2699,143 @@ pub struct LibraryPageView {
     /// Whether there's a game database at all.
     pub available: bool,
 }
+
+/// Who is logged in to Abstract Play.
+#[derive(Clone, Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AbstractPlayStatus {
+    /// The name to show, while signed in.
+    pub username: Option<String>,
+    /// The remembered login name. The saved secret is a refresh token,
+    /// not the password, and it stays in the backend.
+    pub saved_username: Option<String>,
+    /// Where Chat room opens. Abstract Play's chat is this Discord.
+    pub discord_url: String,
+}
+
+/// What the New game dialog sends.
+#[derive(Clone, Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AbstractPlayChallengeInput {
+    /// `bullet`, `blitz`, `rapid`, `live`, `fast`, `medium`, `apat`,
+    /// `slow` or `custom`.
+    pub preset: String,
+    /// `start/increment/max` when `preset` is `custom`.
+    pub custom: String,
+    /// `random`, `gold` or `silver`.
+    pub seating: String,
+    /// How many times an open challenge may be accepted. `0` is unlimited.
+    pub duration: u32,
+    /// A player's id, or empty for anyone.
+    pub opponent_id: Option<String>,
+    /// `default`, `eee` or `free`.
+    pub setup: String,
+    pub dicey: bool,
+    pub hard: bool,
+    pub no_explore: bool,
+    pub teaching: bool,
+    pub rated: bool,
+    pub notes: String,
+}
+
+/// One player on the abstractplay.com lists.
+#[derive(Clone, Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ApPlayerView {
+    pub id: String,
+    pub name: String,
+    pub country: String,
+    /// The default-variants Arimaa rating, when a feed provides it.
+    pub rating: Option<i32>,
+}
+
+/// A game in progress on abstractplay.com.
+#[derive(Clone, Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ApGameView {
+    pub id: String,
+    pub gold: String,
+    pub silver: String,
+    pub gold_id: String,
+    pub silver_id: String,
+    pub gold_clock: Option<String>,
+    pub silver_clock: Option<String>,
+    pub gold_to_move: Option<bool>,
+    pub variants: String,
+    pub moves: u32,
+    /// An arena game, rather than correspondence.
+    pub live: bool,
+}
+
+/// An open correspondence challenge.
+#[derive(Clone, Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ApChallengeView {
+    pub id: String,
+    pub challenger: String,
+    pub challenger_id: String,
+    pub opponent: Option<String>,
+    pub opponent_id: Option<String>,
+    pub variants: String,
+    pub rated: bool,
+    pub standing: bool,
+    pub duration: u32,
+    pub notes: String,
+    /// `Random colors`, or who the challenger sits as.
+    pub seating: String,
+    pub clock: String,
+    pub hard: bool,
+    pub teaching: bool,
+    pub no_explore: bool,
+}
+
+/// A finished game.
+#[derive(Clone, Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ApFinishedView {
+    pub id: String,
+    pub gold: String,
+    pub silver: String,
+    /// `1-0`, `0-1`, or the server's end kind when it isn't a decisive win.
+    pub result: String,
+    pub variants: String,
+    pub moves: u32,
+    pub end: String,
+}
+
+/// A live arena table.
+#[derive(Clone, Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ApTableView {
+    pub id: String,
+    pub time_control: String,
+    pub players: Vec<String>,
+    pub status: String,
+}
+
+/// The lists for the abstractplay.com homepage.
+#[derive(Clone, Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AbstractPlayLobby {
+    pub challenges: Vec<ApChallengeView>,
+    pub current: Vec<ApGameView>,
+    pub recent: Vec<ApFinishedView>,
+    pub tables: Vec<ApTableView>,
+    pub online: Vec<ApPlayerView>,
+    pub suggestions: Vec<ApPlayerView>,
+    /// The signed-in player's games, from their dashboard.
+    pub mine: Vec<ApGameView>,
+    /// The signed-in player's challenges, from their dashboard.
+    pub my_challenges: Vec<ApChallengeView>,
+    /// False while no ratings feed is known, so `rating` is empty and
+    /// online players are sorted by name.
+    pub ratings_known: bool,
+}

@@ -26,6 +26,16 @@ game archive offline. It runs on Windows, Linux and macOS.
 - Games carry on through network drops and the computer sleeping, and
   you can return to a game in progress.
 
+**abstractplay.com**
+
+- The lobby for Arimaa on Abstract Play: your games, open challenges,
+  who's been seen recently, live tables and recently finished games.
+- Sign in with an Abstract Play account. Remembering the login stores a
+  refresh token on this computer, not the password.
+- Start a correspondence challenge or a live table, including Endless
+  Endgame, Free setup and Dicey moves, and open a game on a Howdah board
+  to review it.
+
 ![A player's page on arimaa.com: rating, record and streak, the rating chart since the account joined, and its games by how they ended](docs/images/player-page.png)
 
 **Play and review**
@@ -162,6 +172,9 @@ has new versions, and [CHANGELOG.md](CHANGELOG.md) what changed.
 
 - **arimaa.com:** click *arimaa.com* in the sidebar and log in with your
   gameroom account to play, watch, chat or start games.
+- **abstractplay.com:** the next sidebar entry. Log in with an Abstract
+  Play account to challenge and to accept games. Opening a game reviews
+  it; sending moves is not in yet. Chat is the Abstract Play Discord.
 - **Play an engine:** install Sharp and Clew from *Home* (or any engine from
   *Engines*), then start a *New game* with an engine on one side.
 - **Analyse:** on a board, turn on *Analysis* and pick an engine. It
@@ -271,6 +284,7 @@ CI runs these on Linux, Windows and macOS and builds the installers.
   game records. Pure Rust with no UI dependencies.
 - `crates/howdah-aei`: an async AEI controller and engine-vs-engine matches.
 - `crates/howdah-gameroom`: the arimaa.com gameroom client.
+- `crates/howdah-abstractplay`: the Abstract Play client, for Arimaa.
 - `crates/howdah-db`: the game database (SQLite), its archive import,
   the setup explorer and position search, and sharing games.
 - `crates/howdah-render`: draws a position as a PNG or JPEG with the
@@ -280,8 +294,9 @@ CI runs these on Linux, Windows and macOS and builds the installers.
   components shared with other sites.
 - `app/`: the Tauri application. `src-tauri/` is the Rust shell and `src/`
   is the Svelte frontend.
-- `docs/`: design notes (analysis, variations, engines, the gameroom, the
-  game database, windows, result codes, engine tests and tournaments).
+- `docs/`: design notes (analysis, variations, engines, the gameroom,
+  Abstract Play, the game database, windows, result codes, engine tests
+  and tournaments).
 
 ## Acknowledgements
 
