@@ -10,6 +10,10 @@
 //! so a board can show it. Sending moves back, and following a game live,
 //! sit on top of [`Client`] but the app wires them separately.
 //!
+//! Ratings come from the daily statistics file ([`ratings`]), not from a
+//! query. Production and the dev server are the same shape of API with
+//! different hosts; [`Site`] picks one.
+//!
 //! Requests are not spaced: this is an API sized for the site's own
 //! client, and one lobby refresh is a handful of calls. Nothing here is
 //! called from CI.
@@ -20,6 +24,7 @@ mod clock;
 mod error;
 mod http;
 mod lobby;
+mod ratings;
 mod replay;
 
 pub use auth::{Tokens, login, refresh};
@@ -29,20 +34,28 @@ pub use challenge::{
 };
 pub use clock::{format_clock, format_hours, format_remaining};
 pub use error::Error;
-pub use http::{Client, LoggedIn, MyRows};
+pub use http::{Client, GameNotes, LoggedIn, MyRows, Site};
 pub use lobby::{
     Challenge, CurrentGame, DirectoryPlayer, FinishedGame, LiveTable, LobbySnapshot, OnlinePlayer, Seat,
     variant_label,
 };
+pub use ratings::{RATINGS_URL, Ratings, rating_pool};
 pub use replay::record_from_game;
 
 /// Abstract Play's production API, the same one the website uses.
 pub const API_ROOT: &str = "https://7n1lziet28.execute-api.us-east-1.amazonaws.com/prod/";
 
+/// The dev server's API (`play.dev.abstractplay.com`).
+pub const DEV_API_ROOT: &str = "https://alyhqu85me.execute-api.us-east-1.amazonaws.com/dev/";
+
 /// Cognito user pool and app client of `play.abstractplay.com`.
 pub const COGNITO_REGION: &str = "us-east-1";
 pub const COGNITO_POOL_ID: &str = "us-east-1_YCjgSZHJm";
 pub const COGNITO_CLIENT_ID: &str = "2isan3ctk1aabt2v6r6aptlpg";
+
+/// Cognito user pool and app client of `play.dev.abstractplay.com`.
+pub const DEV_COGNITO_POOL_ID: &str = "us-east-1_2zrzbEjoU";
+pub const DEV_COGNITO_CLIENT_ID: &str = "14mpql1tmvntup4p2anm4jt782";
 
 /// The meta-game this crate asks for. Howdah does not offer Abstract
 /// Play's other games.
@@ -62,3 +75,7 @@ pub const SUGGEST_WINDOW_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 /// A private player note, in UTF-8 bytes. The server counts the same way
 /// (`Buffer.byteLength`) and refuses anything longer.
 pub const PLAYER_NOTE_MAX_BYTES: usize = 2000;
+
+/// A game note, in UTF-16 code units. The website's counter is
+/// `string.length`, which counts the same units, and it flags past 250.
+pub const GAME_NOTE_MAX: usize = 250;

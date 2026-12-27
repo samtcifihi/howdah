@@ -15,7 +15,10 @@ Howdah's.
 - Signing in uses Cognito's SRP login (the password is not sent to
   Abstract Play). **Remember password** stores the refresh token in the
   app config directory, obfuscated the same way as an arimaa.com
-  password, not encrypted. The password itself is not saved.
+  password, not encrypted. The password itself is not saved. A checkbox
+  on the login screen talks to `play.dev.abstractplay.com` instead;
+  that server keeps its own remembered login
+  (`abstractplay-dev-login.json`).
 - A new game can be an arena table (2+1, 5+3, 15+10, 45+15) or a
   correspondence challenge (the four presets, or `start/increment/max`
   in hours and days). Setup is Default, Endless Endgame or Free. Dicey
@@ -26,9 +29,23 @@ Howdah's.
 - Open correspondence challenges, and closed ones aimed at you, can be
   accepted or declined.
 - Opening a game fetches it and replays the server's steps into a Howdah
-  record, then opens that on a board. That board reviews the game.
+  record, then opens that on a board. That board reviews the game. The
+  record's `Site` is `play.abstractplay.com` (or the dev host), and its
+  `GoldRating` and `SilverRating` tags are the numbers Abstract Play
+  shows for the variants being played.
+- Ratings come from Abstract Play's daily statistics
+  (`https://records.abstractplay.com/_summary-ratings.json`), which the
+  production and dev servers share. The number shown is the conservative
+  Glicko, `rating − 2×RD`, rounded, with the rounded deviation in
+  parentheses (`1432 (53)`). Online players are sorted by that number
+  for the default variants. A variant that is never rated is replaced
+  by the default of its group, so Free Setup with Dicey moves shows the
+  Standard Setup Dicey rating. The file is cached for twelve hours; if
+  it cannot be fetched the lists still load, sorted by name.
 - A player's private note (2000 UTF-8 bytes, no HTML) can be read and
-  edited from their page.
+  edited from their page, from the Players list, and from a board where
+  they are sitting. A game's private note (250 UTF-16 code units) is
+  edited on that board.
 - **Chat room** opens a dialog for `https://discord.abstractplay.com/`,
   which can be opened or copied.
 
@@ -36,10 +53,6 @@ Howdah's.
 
 - Moves are not sent back, and a live game is not followed. Clocks on a
   board opened from here are the record's, not a seat at the table.
-- Game notes are not on the board yet.
-- Online players are sorted by name. Abstract Play's public directory
-  does not include the Arimaa rating, so the rating order the homepage
-  asks for waits on a feed. The field is there for when one is found.
 - Arena color choice is not sent: Abstract Play seats a live table
   itself.
 

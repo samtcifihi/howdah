@@ -33,15 +33,15 @@ use crate::abstractplay::AbstractPlay;
 use crate::chatroom;
 use crate::controller::{self, Controller, SharedRegistry, SharedSession};
 use crate::dto::{
-    AbstractPlayChallengeInput, AbstractPlayLobby, AbstractPlayStatus, AnalysisMode, AnimStep, ApiError,
-    ArchivedTestView, BotInfoView, ChatArchiveDay, ChatArchiveEarlier, ChatArchiveMonth, ChatMessageView,
-    ChatRoomView, EngineCatalogView, EngineIdentity, EngineOption, EngineOutput, EngineSpec, ExplorerView,
-    GameCommentView, GameroomGames, GameroomStatus, LibraryFilter, LibraryPageView, MatchSpec, MoveReplay,
-    NewTestSpec, PastGameView, PlayerGamesView, PlayerMatchView, PlayerProfileView, PlayerRecordView,
-    PlayerSpec, PositionCheck, PositionProblemView, PositionSpec, PositionView, PostalGameView,
-    PuzzleGroupView, QueuedMove, RatingPointView, RetroAction, ServerBotsView, SessionId, SessionUpdate,
-    SessionView, SessionsChanged, SetupStatsView, ShowBoard, SpsaStepView, StartedBotView, StepTarget,
-    SystemClock, TestDetailView, TestView, TourneyStatusView, UpdateView, WatchView,
+    AbstractPlayChallengeInput, AbstractPlayLobby, AbstractPlayStatus, AnalysisMode, AnimStep, ApGameNotes,
+    ApiError, ArchivedTestView, BotInfoView, ChatArchiveDay, ChatArchiveEarlier, ChatArchiveMonth,
+    ChatMessageView, ChatRoomView, EngineCatalogView, EngineIdentity, EngineOption, EngineOutput, EngineSpec,
+    ExplorerView, GameCommentView, GameroomGames, GameroomStatus, LibraryFilter, LibraryPageView, MatchSpec,
+    MoveReplay, NewTestSpec, PastGameView, PlayerGamesView, PlayerMatchView, PlayerProfileView,
+    PlayerRecordView, PlayerSpec, PositionCheck, PositionProblemView, PositionSpec, PositionView,
+    PostalGameView, PuzzleGroupView, QueuedMove, RatingPointView, RetroAction, ServerBotsView, SessionId,
+    SessionUpdate, SessionView, SessionsChanged, SetupStatsView, ShowBoard, SpsaStepView, StartedBotView,
+    StepTarget, SystemClock, TestDetailView, TestView, TourneyStatusView, UpdateView, WatchView,
 };
 use crate::engine_install::{self, EngineCatalog};
 use crate::engines::{self, EngineRegistry};
@@ -252,7 +252,7 @@ impl Backend {
             engines: Arc::new(Mutex::new(registry)),
             catalog: Arc::new(Mutex::new(catalog)),
             gameroom: Arc::new(Gameroom::new(saved_login, events.clone())),
-            abstractplay: AbstractPlay::new(SavedLogin::new(None)),
+            abstractplay: AbstractPlay::new(SavedLogin::new(None), SavedLogin::new(None)),
             puzzles: PuzzleBook::new(),
             tourney: Arc::new(Tourney::new(howdah_tourney::default_data_dir(), events.clone())),
             following: tokio::sync::Mutex::new(()),
@@ -274,9 +274,11 @@ impl Backend {
         self
     }
 
-    /// Keeps the remembered Abstract Play login at `path` (None: never).
+    /// Keeps the remembered Abstract Play logins at `path` (production)
+    /// and, beside it, `abstractplay-dev-login.json`. `None` never saves.
     pub fn with_abstractplay_login(mut self, path: Option<PathBuf>) -> Backend {
-        self.abstractplay = AbstractPlay::new(SavedLogin::new(path));
+        let dev = path.as_ref().map(|p| p.with_file_name("abstractplay-dev-login.json"));
+        self.abstractplay = AbstractPlay::new(SavedLogin::new(path), SavedLogin::new(dev));
         self
     }
 
@@ -912,6 +914,10 @@ impl Backend {
         self.abstractplay.status()
     }
 
+    pub fn abstractplay_use_dev(&self, dev: bool) -> AbstractPlayStatus {
+        self.abstractplay.use_dev(dev)
+    }
+
     pub async fn abstractplay_login(
         &self,
         username: &str,
@@ -947,6 +953,14 @@ impl Backend {
 
     pub async fn abstractplay_set_player_note(&self, subject_id: &str, note: &str) -> Result<(), ApiError> {
         self.abstractplay.set_player_note(subject_id, note).await
+    }
+
+    pub async fn abstractplay_game_notes(&self, id: &str) -> Result<ApGameNotes, ApiError> {
+        self.abstractplay.game_notes(id).await
+    }
+
+    pub async fn abstractplay_set_game_note(&self, id: &str, note: &str) -> Result<(), ApiError> {
+        self.abstractplay.set_game_note(id, note).await
     }
 
     /// Logs in to arimaa.com. An empty password uses the saved one; with
@@ -2097,6 +2111,7 @@ impl Backend {
                 .await?),
             "gameroom_logout" => ok(self.gameroom_logout().await?),
             "abstractplay_status" => ok(self.abstractplay_status()),
+            "abstractplay_use_dev" => ok(self.abstractplay_use_dev(arg(args, "dev")?)),
             "abstractplay_login" => ok(self
                 .abstractplay_login(
                     &arg::<String>(args, "username")?,
@@ -2125,6 +2140,12 @@ impl Backend {
                     &arg::<String>(args, "subjectId")?,
                     &arg::<String>(args, "note")?,
                 )
+                .await?),
+            "abstractplay_game_notes" => {
+                ok(self.abstractplay_game_notes(&arg::<String>(args, "id")?).await?)
+            }
+            "abstractplay_set_game_note" => ok(self
+                .abstractplay_set_game_note(&arg::<String>(args, "id")?, &arg::<String>(args, "note")?)
                 .await?),
             "gameroom_games" => ok(self.gameroom_games().await?),
             "gameroom_last_games" => ok(self.gameroom_last_games()),

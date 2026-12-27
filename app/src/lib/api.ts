@@ -24,6 +24,7 @@ import type { GameroomStatus } from './bindings/GameroomStatus';
 import type { AbstractPlayChallengeInput } from './bindings/AbstractPlayChallengeInput';
 import type { AbstractPlayLobby } from './bindings/AbstractPlayLobby';
 import type { AbstractPlayStatus } from './bindings/AbstractPlayStatus';
+import type { ApGameNotes } from './bindings/ApGameNotes';
 import type { MatchSpec } from './bindings/MatchSpec';
 import type { MoveReplay } from './bindings/MoveReplay';
 import type { NewTestSpec } from './bindings/NewTestSpec';
@@ -326,6 +327,8 @@ function makeApi(sid: () => SessionId | null) {
     gameroomLogout: () => invoke<void>('gameroom_logout'),
     /** Who is logged in to Abstract Play, and the Discord link. */
     abstractPlayStatus: () => invoke<AbstractPlayStatus>('abstractplay_status'),
+    /** Points the client at the dev server, or back at production. Saved logins stay separate. */
+    abstractPlayUseDev: (dev: boolean) => invoke<AbstractPlayStatus>('abstractplay_use_dev', { dev }),
     /** Signs in. An empty password uses the saved refresh token; `remember`
      * stores that token (obfuscated), not the password. */
     abstractPlayLogin: (username: string, password: string, remember: boolean) =>
@@ -342,6 +345,9 @@ function makeApi(sid: () => SessionId | null) {
     abstractPlayPlayerNote: (subjectId: string) => invoke<string>('abstractplay_player_note', { subjectId }),
     abstractPlaySetPlayerNote: (subjectId: string, note: string) =>
       invoke<void>('abstractplay_set_player_note', { subjectId, note }),
+    /** The private note on a game, and who is sitting. */
+    abstractPlayGameNotes: (id: string) => invoke<ApGameNotes>('abstractplay_game_notes', { id }),
+    abstractPlaySetGameNote: (id: string, note: string) => invoke<void>('abstractplay_set_game_note', { id, note }),
     /** The games being played on arimaa.com now, and the last few finished. */
     gameroomGames: () => invoke<GameroomGames>('gameroom_games'),
     /** The lists as last fetched (by the lobby's poll or a refresh), without

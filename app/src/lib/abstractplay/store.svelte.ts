@@ -3,6 +3,7 @@
 // (a review; moves are not sent yet).
 import { api, errorMessage } from '../api';
 import type { AbstractPlayLobby } from '../bindings/AbstractPlayLobby';
+import type { AbstractPlayStatus } from '../bindings/AbstractPlayStatus';
 import type { ApChallengeView } from '../bindings/ApChallengeView';
 import type { ApGameView } from '../bindings/ApGameView';
 import type { ApPlayerView } from '../bindings/ApPlayerView';
@@ -23,6 +24,12 @@ const REFRESH_MS = 30_000;
 const same = (a: string | null | undefined, b: string | null | undefined) =>
   a != null && b != null && a.toLowerCase() === b.toLowerCase();
 
+/** `1432 (53)`, as Abstract Play prints a rating. The number alone if the deviation is missing. */
+export function ratingLabel(rating: number | null | undefined, rd: number | null | undefined): string {
+  if (rating == null) return '';
+  return rd == null ? String(rating) : `${rating} (${rd})`;
+}
+
 function dedup<T extends { id: string }>(rows: T[]): T[] {
   const seen = new Set<string>();
   return rows.filter((row) => (seen.has(row.id) ? false : (seen.add(row.id), true)));
@@ -34,6 +41,8 @@ class AbstractPlayStore {
   /** Who is logged in; undefined until the backend says. */
   user = $state<string | null | undefined>(undefined);
   savedUser = $state<string | null>(null);
+  /** The dev server, rather than play.abstractplay.com. */
+  dev = $state(false);
   discordUrl = $state('https://discord.abstractplay.com/');
   lobby = $state<AbstractPlayLobby | null>(null);
   updatedAt = $state<number | null>(null);
@@ -48,7 +57,7 @@ class AbstractPlayStore {
 
   #opener: Opener = async () => 'No lobby';
   #navigate: (panel: ApTab) => void = () => {};
-  #started = false;
+  #starts = 0;
 
   yours = $derived.by(() => {
     const lobby = this.lobby;
@@ -103,31 +112,63 @@ class AbstractPlayStore {
     );
   }
 
-  /** Asks who is logged in, then the lists. Once. */
+  /** Asks who is logged in, then the lists. Safe to call from more than one view. */
   start(): () => void {
-    if (this.#started) return () => {};
-    this.#started = true;
-    try {
-      const saved = JSON.parse(localStorage.getItem('abstractplay.profiles') ?? '{}');
-      if (saved && typeof saved === 'object') this.profiles = saved;
-    } catch {
-      /* keep none */
+    this.#starts += 1;
+    if (this.#starts === 1) {
+      try {
+        const saved = JSON.parse(localStorage.getItem('abstractplay.profiles') ?? '{}');
+        if (saved && typeof saved === 'object') this.profiles = saved;
+      } catch {
+        /* keep none */
+      }
+      let dev = false;
+      try {
+        dev = localStorage.getItem('abstractplay.dev') === '1';
+      } catch {
+        /* production */
+      }
+      this.dev = dev;
+      void api
+        .abstractPlayUseDev(dev)
+        .then((s) => {
+          this.applyStatus(s);
+          void this.refresh();
+        })
+        .catch((e) => {
+          this.user = null;
+          this.error = errorMessage(e);
+        });
     }
-    void api
-      .abstractPlayStatus()
-      .then((s) => {
-        this.savedUser = s.savedUsername;
-        this.discordUrl = s.discordUrl;
-        this.user = s.username;
-        void this.refresh();
-      })
-      .catch((e) => {
-        this.user = null;
-        this.error = errorMessage(e);
-      });
     return () => {
-      this.#started = false;
+      this.#starts = Math.max(0, this.#starts - 1);
     };
+  }
+
+  /** The dev server, or production. Each keeps its own remembered login. */
+  setDev(dev: boolean) {
+    if (dev === this.dev) return Promise.resolve(false);
+    const previous = this.dev;
+    this.dev = dev;
+    return this.attempt(async () => {
+      try {
+        localStorage.setItem('abstractplay.dev', dev ? '1' : '0');
+      } catch {
+        /* not persisted */
+      }
+      try {
+        this.applyStatus(await api.abstractPlayUseDev(dev));
+      } catch (e) {
+        this.dev = previous;
+        try {
+          localStorage.setItem('abstractplay.dev', previous ? '1' : '0');
+        } catch {
+          /* not persisted */
+        }
+        throw e;
+      }
+      await this.refresh(true);
+    });
   }
 
   autoRefresh(): () => void {
@@ -156,12 +197,9 @@ class AbstractPlayStore {
 
   login(username: string, password: string, remember: boolean) {
     return this.attempt(async () => {
-      const s = await api.abstractPlayLogin(username, password, remember);
-      this.savedUser = s.savedUsername;
-      this.discordUrl = s.discordUrl;
-      this.user = s.username;
+      this.applyStatus(await api.abstractPlayLogin(username, password, remember));
       try {
-        localStorage.setItem('abstractplay.username', username.trim());
+        localStorage.setItem(this.dev ? 'abstractplay.dev.username' : 'abstractplay.username', username.trim());
       } catch {
         /* not persisted */
       }
@@ -209,6 +247,13 @@ class AbstractPlayStore {
 
   playerOf(id: string): ApPlayerView | null {
     return this.lobby?.online.find((p) => p.id === id) ?? this.lobby?.suggestions.find((p) => p.id === id) ?? null;
+  }
+
+  private applyStatus(s: AbstractPlayStatus) {
+    this.savedUser = s.savedUsername;
+    this.discordUrl = s.discordUrl;
+    this.user = s.username;
+    this.dev = s.dev;
   }
 
   private async attempt(f: () => Promise<void>): Promise<boolean> {

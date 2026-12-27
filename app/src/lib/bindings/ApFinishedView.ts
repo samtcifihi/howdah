@@ -3,7 +3,11 @@
 /**
  * A finished game.
  */
-export type ApFinishedView = { id: string, gold: string, silver: string, 
+export type ApFinishedView = { id: string, gold: string, silver: string, goldId: string, silverId: string, 
+/**
+ * The rating for this game's variants, as Abstract Play prints it.
+ */
+goldRating: string | null, silverRating: string | null, 
 /**
  * `1-0`, `0-1`, or the server's end kind when it isn't a decisive win.
  */

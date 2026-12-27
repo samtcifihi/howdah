@@ -27,4 +27,9 @@ rated: boolean | null,
  * The `GameId` tag when it's an arimaa.com game's permanent id: not
  * when `Site` names another server (`howdah_db::source_for_site`).
  */
-gameId: string | null, };
+gameId: string | null, 
+/**
+ * The `GameId` when `Site` is abstractplay.com or a host under it.
+ * Notes on the board use this; it is not an arimaa.com id.
+ */
+abstractPlayId: string | null, };

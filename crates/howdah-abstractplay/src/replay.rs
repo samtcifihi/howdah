@@ -21,11 +21,15 @@ use serde_json::Value;
 use crate::clock::format_clock;
 use crate::error::Error;
 use crate::lobby::variant_label;
+use crate::ratings::Ratings;
 
 /// The Howdah record of `game`, which is either a `get_game` document's
 /// `game` object or that object already unwrapped. The record round-trips
-/// through [`GameRecord`], so a board can load it.
-pub fn record_from_game(game: &Value) -> Result<String, Error> {
+/// through [`GameRecord`], so a board can load it. `site` is the host the
+/// game was fetched from (`play.abstractplay.com` or the dev host).
+/// Ratings, when `ratings` has them, are the text Abstract Play shows for
+/// the variants actually being played.
+pub fn record_from_game(game: &Value, ratings: &Ratings, site: &str) -> Result<String, Error> {
     let id = text(game, "id").unwrap_or("").to_string();
     let players = game.get("players").and_then(Value::as_array).cloned().unwrap_or_default();
     let (gold, silver) = player_names(&players)?;
@@ -48,12 +52,18 @@ pub fn record_from_game(game: &Value) -> Result<String, Error> {
     }
 
     let mut record = GameRecord::parse(&played.to_record()).map_err(|e| Error::Data(e.to_string()))?;
-    record.set_tag("Site", "abstractplay.com");
+    record.set_tag("Site", site);
     if !id.is_empty() {
         record.set_tag("GameId", id);
     }
     record.set_tag("Gold", gold);
     record.set_tag("Silver", silver);
+    if let Some(text) = ratings.text_for(&player_id(&players, 0), &variants) {
+        record.set_tag("GoldRating", &text);
+    }
+    if let Some(text) = ratings.text_for(&player_id(&players, 1), &variants) {
+        record.set_tag("SilverRating", &text);
+    }
     if let Some(rated) = game.get("rated").and_then(Value::as_bool) {
         record.set_tag("Rated", if rated { "1" } else { "0" });
     }
@@ -197,6 +207,10 @@ fn clock_tag(game: &Value) -> Option<String> {
     Some(format_clock(start, inc, max))
 }
 
+fn player_id(players: &[Value], index: usize) -> String {
+    players.get(index).and_then(|p| p.get("id")).and_then(Value::as_str).unwrap_or("").to_string()
+}
+
 fn player_names(players: &[Value]) -> Result<(String, String), Error> {
     let name = |i: usize, side: &str| -> Result<String, Error> {
         players
@@ -299,14 +313,21 @@ fn strings(value: Option<&Value>) -> Vec<String> {
 mod tests {
     use super::*;
 
+    use crate::ratings::Ratings;
+    use serde_json::json;
+
     fn game(text: &str) -> Value {
         serde_json::from_str(text).unwrap()
     }
 
+    fn replayed(text: &str) -> String {
+        record_from_game(&game(text), &Ratings::default(), "play.abstractplay.com").unwrap()
+    }
+
     #[test]
     fn a_standard_game_replays_its_setup() {
-        let record = record_from_game(&game(include_str!("../tests/fixtures/std-game.json"))).unwrap();
-        assert!(record.contains("[Site \"abstractplay.com\"]"), "{record}");
+        let record = replayed(include_str!("../tests/fixtures/std-game.json"));
+        assert!(record.contains("[Site \"play.abstractplay.com\"]"), "{record}");
         assert!(record.contains("[Gold \"Girolamo Cardano\"]"), "{record}");
         assert!(record.contains("[Silver \"ses747\"]"), "{record}");
         assert!(record.contains("Ee2"), "{record}");
@@ -317,8 +338,27 @@ mod tests {
     }
 
     #[test]
+    fn a_rating_is_the_number_abstract_play_shows_for_these_variants() {
+        let book = Ratings::parse(&json!({
+            "highest": [{
+                "user": "079d1f5f-e260-423d-b151-be95b152bf6d",
+                "game": "arimaa (#setup)",
+                "glicko": { "rating": 1600.0, "rd": 50.0, "ratingLow": 1500.4 }
+            }]
+        }));
+        let record = record_from_game(
+            &game(include_str!("../tests/fixtures/std-game.json")),
+            &book,
+            "play.abstractplay.com",
+        )
+        .unwrap();
+        assert!(record.contains("[GoldRating \"1500 (50)\"]"), "{record}");
+        assert!(!record.contains("[SilverRating"), "{record}");
+    }
+
+    #[test]
     fn an_endless_endgame_replays_onto_the_servers_squares() {
-        let record = record_from_game(&game(include_str!("../tests/fixtures/eee-game.json"))).unwrap();
+        let record = replayed(include_str!("../tests/fixtures/eee-game.json"));
         assert!(record.contains("[Variant \"Endless Endgame\"]"), "{record}");
         assert!(record.contains("[Gold \"Heli\"]"), "{record}");
         assert!(record.contains("[Silver \"clyring\"]"), "{record}");

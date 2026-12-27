@@ -64,6 +64,7 @@
   import type { PositionSpec } from './lib/bindings/PositionSpec';
   import ChatPanel from './lib/ChatPanel.svelte';
   import GameComments from './lib/GameComments.svelte';
+  import ApNotes from './lib/abstractplay/Notes.svelte';
   import CloseWindowDialog from './lib/CloseWindowDialog.svelte';
   import PlayerBar from '@howdah/board/PlayerBar.svelte';
   import GameLimits from './lib/GameLimits.svelte';
@@ -1349,6 +1350,11 @@
       {#if view?.gameInfo.gameId && !view.puzzle && (!watch || watch.finishedId)}
         {#key view.gameInfo.gameId}
           <GameComments gid={view.gameInfo.gameId} {view} opened={handOff?.gameroom} />
+        {/key}
+      {/if}
+      {#if view?.gameInfo.abstractPlayId && !view.puzzle}
+        {#key view.gameInfo.abstractPlayId}
+          <ApNotes gameId={view.gameInfo.abstractPlayId} />
         {/key}
       {/if}
       {#if message}<div class="message" role="status">{message}</div>{/if}

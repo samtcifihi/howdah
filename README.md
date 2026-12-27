@@ -173,8 +173,11 @@ has new versions, and [CHANGELOG.md](CHANGELOG.md) what changed.
 - **arimaa.com:** click *arimaa.com* in the sidebar and log in with your
   gameroom account to play, watch, chat or start games.
 - **abstractplay.com:** the next sidebar entry. Log in with an Abstract
-  Play account to challenge and to accept games. Opening a game reviews
-  it; sending moves is not in yet. Chat is the Abstract Play Discord.
+  Play account (or the dev server, from the checkbox) to challenge and
+  to accept games. Ratings are the ones from Abstract Play's daily
+  statistics. Opening a game reviews it, with that game's notes under
+  the board; sending moves is not in yet. Chat is the Abstract Play
+  Discord.
 - **Play an engine:** install Sharp and Clew from *Home* (or any engine from
   *Engines*), then start a *New game* with an engine on one side.
 - **Analyse:** on a board, turn on *Analysis* and pick an engine. It

@@ -6,7 +6,7 @@
   import type { ApChallengeView } from '../bindings/ApChallengeView';
   import type { ApFinishedView } from '../bindings/ApFinishedView';
   import type { ApGameView } from '../bindings/ApGameView';
-  import { abstractplay } from './store.svelte';
+  import { abstractplay, ratingLabel } from './store.svelte';
 
   const LIVE_SHOWN = 6;
   const RECENT_SHOWN = 5;
@@ -53,8 +53,13 @@
   }
 </script>
 
-{#snippet person(id: string, name: string)}
-  <button class="link name" onclick={() => abstractplay.showProfile({ id, name })}>{name}</button>
+{#snippet person(id: string, name: string, rating: string | null)}
+  {#if id}
+    <button class="link name" onclick={() => abstractplay.showProfile({ id, name })}>{name}</button>
+  {:else}
+    <span class="name">{name}</span>
+  {/if}
+  {#if rating}<span class="rating">{rating}</span>{/if}
 {/snippet}
 
 <div class="columns">
@@ -80,9 +85,9 @@
               <span class="row-text">
                 <span class="row-line">
                   {#if turn}<span class="badge">Your move</span>{/if}
-                  {@render person(g.goldId, g.gold)}
+                  {@render person(g.goldId, g.gold, g.goldRating)}
                   <span class="vs">vs</span>
-                  {@render person(g.silverId, g.silver)}
+                  {@render person(g.silverId, g.silver, g.silverRating)}
                 </span>
                 <span class="meta">{gameMeta(g)}</span>
               </span>
@@ -128,7 +133,7 @@
             <li>
               <span class="row-text">
                 <span class="row-line">
-                  {@render person(c.challengerId, c.challenger)}
+                  {@render person(c.challengerId, c.challenger, null)}
                   {#if c.opponent}<span class="vs">for</span> {c.opponent}{/if}
                 </span>
                 <span class="meta">{challengeMeta(c)}</span>
@@ -168,9 +173,10 @@
       {:else}
         <ul class="chips" aria-label="Online players">
           {#each lobby.online.slice(0, ONLINE_SHOWN) as p (p.id)}
+            {@const label = ratingLabel(p.rating, p.rd)}
             <li>
               <button class="chip" onclick={() => abstractplay.showProfile(p)}
-                >{p.name}{p.rating != null ? ` ${p.rating}` : ''}</button
+                >{p.name}{label ? ` ${label}` : ''}</button
               >
             </li>
           {/each}
@@ -184,7 +190,11 @@
         </ul>
       {/if}
       {#if lobby && !lobby.ratingsKnown}
-        <p class="hint more">Sorted by name. Abstract Play's public lists don't include Arimaa ratings.</p>
+        <p class="hint more">
+          Ratings from Abstract Play's daily statistics didn't load, so these names are sorted alphabetically.
+        </p>
+      {:else if lobby?.ratingsKnown}
+        <p class="hint more">Sorted by the default-variants rating Abstract Play shows, from the daily statistics.</p>
       {/if}
     </section>
 
@@ -215,7 +225,11 @@
           {#each abstractplay.liveGames.slice(0, LIVE_SHOWN) as g (g.id)}
             <li>
               <span class="row-text">
-                <span class="row-line">{g.gold} <span class="vs">vs</span> {g.silver}</span>
+                <span class="row-line">
+                  {@render person(g.goldId, g.gold, g.goldRating)}
+                  <span class="vs">vs</span>
+                  {@render person(g.silverId, g.silver, g.silverRating)}
+                </span>
                 <span class="meta">{gameMeta(g)}</span>
               </span>
               <button onclick={() => abstractplay.openGame(g.id, false)} disabled={busy}>Watch</button>
@@ -242,7 +256,11 @@
           {#each lobby.recent.slice(0, RECENT_SHOWN) as g (g.id)}
             <li>
               <span class="row-text">
-                <span class="row-line">{g.gold} <span class="vs">vs</span> {g.silver}</span>
+                <span class="row-line">
+                  {@render person(g.goldId, g.gold, g.goldRating)}
+                  <span class="vs">vs</span>
+                  {@render person(g.silverId, g.silver, g.silverRating)}
+                </span>
                 <span class="meta">{finishedMeta(g)}</span>
               </span>
               <button onclick={() => abstractplay.openGame(g.id, true)} disabled={busy}>Open</button>
@@ -277,6 +295,11 @@
   }
   .vs {
     color: var(--muted);
+  }
+  .rating {
+    color: var(--muted);
+    font-size: 12px;
+    margin-left: 4px;
   }
   .chips {
     list-style: none;

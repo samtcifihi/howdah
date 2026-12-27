@@ -1828,6 +1828,9 @@ pub struct GameInfoView {
     /// The `GameId` tag when it's an arimaa.com game's permanent id: not
     /// when `Site` names another server (`howdah_db::source_for_site`).
     pub game_id: Option<String>,
+    /// The `GameId` when `Site` is abstractplay.com or a host under it.
+    /// Notes on the board use this; it is not an arimaa.com id.
+    pub abstract_play_id: Option<String>,
 }
 
 /// A part of a chat room message.
@@ -2712,6 +2715,9 @@ pub struct AbstractPlayStatus {
     pub saved_username: Option<String>,
     /// Where Chat room opens. Abstract Play's chat is this Discord.
     pub discord_url: String,
+    /// The dev server (`play.dev.abstractplay.com`) rather than production.
+    /// A remembered login is not shared between the two.
+    pub dev: bool,
 }
 
 /// What the New game dialog sends.
@@ -2748,8 +2754,11 @@ pub struct ApPlayerView {
     pub id: String,
     pub name: String,
     pub country: String,
-    /// The default-variants Arimaa rating, when a feed provides it.
+    /// The default-variants rating Abstract Play shows: the conservative
+    /// Glicko (rating − 2×RD), rounded.
     pub rating: Option<i32>,
+    /// That rating's deviation, rounded, shown beside it.
+    pub rd: Option<i32>,
 }
 
 /// A game in progress on abstractplay.com.
@@ -2767,6 +2776,10 @@ pub struct ApGameView {
     pub gold_to_move: Option<bool>,
     pub variants: String,
     pub moves: u32,
+    /// The seat's rating for this game's variants, as Abstract Play prints it.
+    pub gold_rating: Option<String>,
+    /// The seat's rating for this game's variants, as Abstract Play prints it.
+    pub silver_rating: Option<String>,
     /// An arena game, rather than correspondence.
     pub live: bool,
 }
@@ -2802,6 +2815,11 @@ pub struct ApFinishedView {
     pub id: String,
     pub gold: String,
     pub silver: String,
+    pub gold_id: String,
+    pub silver_id: String,
+    /// The rating for this game's variants, as Abstract Play prints it.
+    pub gold_rating: Option<String>,
+    pub silver_rating: Option<String>,
     /// `1-0`, `0-1`, or the server's end kind when it isn't a decisive win.
     pub result: String,
     pub variants: String,
@@ -2835,7 +2853,19 @@ pub struct AbstractPlayLobby {
     pub mine: Vec<ApGameView>,
     /// The signed-in player's challenges, from their dashboard.
     pub my_challenges: Vec<ApChallengeView>,
-    /// False while no ratings feed is known, so `rating` is empty and
-    /// online players are sorted by name.
+    /// False when the daily ratings file could not be loaded, so `rating`
+    /// is empty and online players are sorted by name.
     pub ratings_known: bool,
+}
+
+/// A game's private note on Abstract Play, and the two seats.
+#[derive(Clone, Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ApGameNotes {
+    pub note: String,
+    pub gold: String,
+    pub silver: String,
+    pub gold_id: String,
+    pub silver_id: String,
 }

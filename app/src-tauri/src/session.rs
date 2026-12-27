@@ -932,7 +932,15 @@ impl Session {
             game_id: self
                 .tag("GameId")
                 .filter(|_| howdah_db::source_for_site(self.tag("Site").as_deref()) == howdah_db::ARIMAA_COM),
+            abstract_play_id: self.tag("GameId").filter(|_| self.is_abstract_play_site()),
         }
+    }
+
+    /// Whether the record's `Site` is Abstract Play, including the dev host.
+    fn is_abstract_play_site(&self) -> bool {
+        self.tag("Site")
+            .and_then(|site| howdah_db::site_host(&site))
+            .is_some_and(|host| host == "abstractplay.com" || host.ends_with(".abstractplay.com"))
     }
 
     /// Whether a side's clock shows fractions of a second (under 10 s):

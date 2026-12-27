@@ -3,7 +3,7 @@
 //! Gateway's Cognito authorizer checks.
 
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
@@ -11,18 +11,66 @@ use tokio::sync::Mutex;
 use crate::auth::{self, Tokens};
 use crate::error::Error;
 use crate::lobby::{self, LobbySnapshot};
+use crate::ratings::{self, Ratings};
 use crate::replay;
-use crate::{API_ROOT, META_GAME};
+use crate::{API_ROOT, DEV_API_ROOT, DEV_COGNITO_CLIENT_ID, DEV_COGNITO_POOL_ID, GAME_NOTE_MAX, META_GAME};
 
 const TIMEOUT: Duration = Duration::from_secs(45);
 
-/// A handle on Abstract Play. Cheap to clone; the token is shared.
+/// Which Abstract Play server a client talks to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Site {
+    Production,
+    /// `play.dev.abstractplay.com`.
+    Dev,
+}
+
+impl Site {
+    pub fn api_root(self) -> &'static str {
+        match self {
+            Site::Production => API_ROOT,
+            Site::Dev => DEV_API_ROOT,
+        }
+    }
+
+    pub fn pool_id(self) -> &'static str {
+        match self {
+            Site::Production => crate::COGNITO_POOL_ID,
+            Site::Dev => DEV_COGNITO_POOL_ID,
+        }
+    }
+
+    pub fn client_id(self) -> &'static str {
+        match self {
+            Site::Production => crate::COGNITO_CLIENT_ID,
+            Site::Dev => DEV_COGNITO_CLIENT_ID,
+        }
+    }
+
+    /// The `Site` tag of a record fetched from this server.
+    pub fn record_site(self) -> &'static str {
+        match self {
+            Site::Production => "play.abstractplay.com",
+            Site::Dev => "play.dev.abstractplay.com",
+        }
+    }
+}
+
+/// A handle on Abstract Play. Cheap to clone; the token and the ratings
+/// cache are shared.
 #[derive(Clone)]
 pub struct Client {
     http: reqwest::Client,
+    site: Site,
     open_url: String,
     auth_url: String,
     token: Arc<Mutex<Option<String>>>,
+    ratings: Arc<Mutex<RatingCache>>,
+}
+
+struct RatingCache {
+    book: Ratings,
+    until: Option<Instant>,
 }
 
 /// The result of signing in, minus the id token (that stays in the client).
@@ -34,62 +82,121 @@ pub struct LoggedIn {
     pub refresh_token: Option<String>,
 }
 
+/// A game's private note, and who is sitting, so a board can edit both.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GameNotes {
+    pub note: String,
+    pub gold: String,
+    pub silver: String,
+    pub gold_id: String,
+    pub silver_id: String,
+}
+
 impl Client {
+    /// A client for the production server.
     pub fn new() -> Result<Client, Error> {
+        Self::on(Site::Production)
+    }
+
+    pub fn on(site: Site) -> Result<Client, Error> {
         let http = reqwest::Client::builder()
             .user_agent("Howdah")
             .connect_timeout(Duration::from_secs(10))
             .timeout(TIMEOUT)
             .build()
             .map_err(|e| Error::Network(e.to_string()))?;
+        let root = site.api_root();
         Ok(Client {
             http,
-            open_url: format!("{API_ROOT}query"),
-            auth_url: format!("{API_ROOT}authQuery"),
+            site,
+            open_url: format!("{root}query"),
+            auth_url: format!("{root}authQuery"),
             token: Arc::new(Mutex::new(None)),
+            ratings: Arc::new(Mutex::new(RatingCache { book: Ratings::default(), until: None })),
         })
+    }
+
+    pub fn site(&self) -> Site {
+        self.site
     }
 
     pub fn signed_in(&self) -> bool {
         self.token.try_lock().ok().and_then(|guard| guard.clone()).is_some()
     }
 
-    /// The public lists for the homepage.
+    /// The public lists for the homepage. A ratings failure leaves the
+    /// lists in place and `ratings_known` false.
     pub async fn lobby(&self) -> Result<LobbySnapshot, Error> {
-        let (challenges, current, recent, tables, users) = tokio::join!(
+        let (challenges, current, recent, tables, users, book) = tokio::join!(
             self.open("standing_challenges", json!({ "metaGame": META_GAME })),
             self.open("games", json!({ "metaGame": META_GAME, "type": "current" })),
             self.open("recent_completed_games", json!({ "days": 21 })),
             self.open("list_arena_tables", json!({ "metaGame": META_GAME })),
             self.open("user_names", json!({})),
+            self.ratings_book(),
         );
+        let users = users?;
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
-        lobby::snapshot(&challenges?, &current?, &recent?, &tables?, &users?, now)
+        let mut snap = lobby::snapshot(&challenges?, &current?, &recent?, &tables?, &users, now)?;
+        book.decorate(&mut snap, &lobby::name_ids(&users));
+        snap.ratings_known = book.known();
+        Ok(snap)
     }
 
     /// The record of one game. `completed` selects the finished copy; a
     /// game still in progress is `false`.
     pub async fn record(&self, id: &str, completed: bool) -> Result<String, Error> {
-        let body = self
-            .open(
-                "get_game",
-                json!({ "metaGame": META_GAME, "id": id, "cbit": if completed { 1 } else { 0 } }),
-            )
-            .await?;
+        let pars = json!({ "metaGame": META_GAME, "id": id, "cbit": if completed { 1 } else { 0 } });
+        let (body, book) = tokio::join!(self.open("get_game", pars), self.ratings_book());
+        let body = body?;
         let game = body.get("game").unwrap_or(&body);
-        replay::record_from_game(game)
+        replay::record_from_game(game, &book, self.site.record_site())
+    }
+
+    /// The note on a game, and the two seats. Tries the signed-in copy
+    /// first (that is the one that carries the note), then the public
+    /// copy, for a game in progress and then a finished one.
+    pub async fn game_notes(&self, id: &str) -> Result<GameNotes, Error> {
+        let game = self.load_game(id).await?;
+        let players = game.get("players").and_then(Value::as_array);
+        let field = |index: usize, key: &str| -> String {
+            players
+                .and_then(|list| list.get(index))
+                .and_then(|player| player.get(key))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string()
+        };
+        Ok(GameNotes {
+            note: game.get("note").and_then(Value::as_str).unwrap_or("").to_string(),
+            gold: field(0, "name"),
+            silver: field(1, "name"),
+            gold_id: field(0, "id"),
+            silver_id: field(1, "id"),
+        })
+    }
+
+    /// Saves the signed-in player's note on a game. The limit is
+    /// [`GAME_NOTE_MAX`] UTF-16 code units. An empty note clears it.
+    pub async fn set_game_note(&self, id: &str, note: &str) -> Result<(), Error> {
+        if crate::note_units(note) > GAME_NOTE_MAX {
+            return Err(Error::Data(format!("a game note is at most {GAME_NOTE_MAX} characters")));
+        }
+        self.auth("update_note", json!({ "gameId": id, "note": note })).await?;
+        Ok(())
     }
 
     /// Signs in. The password is not kept; `LoggedIn::refresh_token` is
     /// what a remembered login stores.
     pub async fn login(&self, username: &str, password: &str) -> Result<LoggedIn, Error> {
-        let tokens = auth::login(&self.http, username, password).await?;
+        let tokens =
+            auth::login(&self.http, username, password, self.site.pool_id(), self.site.client_id()).await?;
         self.finish(tokens).await
     }
 
     /// Signs back in with a stored refresh token.
     pub async fn resume(&self, refresh_token: &str) -> Result<LoggedIn, Error> {
-        let tokens = auth::refresh(&self.http, refresh_token).await?;
+        let tokens = auth::refresh(&self.http, refresh_token, self.site.client_id()).await?;
         self.finish(tokens).await
     }
 
@@ -103,7 +210,7 @@ impl Client {
     pub async fn my_rows(&self) -> Result<MyRows, Error> {
         let body = self.auth("me_dashboard", json!({})).await?;
         let name = find_name(&body);
-        let games = match body.get("activeGames") {
+        let mut games = match body.get("activeGames") {
             Some(Value::Array(list)) => rows_current(list),
             _ => Vec::new(),
         };
@@ -111,6 +218,8 @@ impl Client {
             Some(Value::Array(list)) => rows_challenges(list),
             _ => Vec::new(),
         };
+        let book = self.ratings_book().await;
+        book.fill_current(&mut games);
         Ok(MyRows { name, games, challenges })
     }
 
@@ -154,6 +263,70 @@ impl Client {
         }
         self.auth("update_player_note", json!({ "subjectId": subject_id, "note": note })).await?;
         Ok(())
+    }
+
+    async fn ratings_book(&self) -> Ratings {
+        {
+            let guard = self.ratings.lock().await;
+            if guard.until.is_some_and(|until| Instant::now() < until) {
+                return guard.book.clone();
+            }
+        }
+        let fetched = self.fetch_ratings().await;
+        let mut guard = self.ratings.lock().await;
+        if guard.until.is_some_and(|until| Instant::now() < until) {
+            return guard.book.clone();
+        }
+        match fetched {
+            Ok(book) => {
+                guard.until = Some(Instant::now() + Duration::from_secs(ratings::RATINGS_TTL_SECS));
+                guard.book = book.clone();
+                book
+            }
+            Err(_) => {
+                guard.until = Some(Instant::now() + Duration::from_secs(ratings::RATINGS_RETRY_SECS));
+                guard.book.clone()
+            }
+        }
+    }
+
+    async fn fetch_ratings(&self) -> Result<Ratings, Error> {
+        let response =
+            self.http.get(ratings::RATINGS_URL).send().await.map_err(|e| Error::Network(e.to_string()))?;
+        let status = response.status();
+        let text = response.text().await.map_err(|e| Error::Network(e.to_string()))?;
+        if !status.is_success() {
+            return Err(Error::Api(if text.is_empty() { status.to_string() } else { text }));
+        }
+        let value: Value = serde_json::from_str(&text).map_err(|e| Error::Data(e.to_string()))?;
+        Ok(Ratings::parse(&value))
+    }
+
+    /// `get_game` for a note. The authenticated document is preferred,
+    /// because the note is not on the public one.
+    async fn load_game(&self, id: &str) -> Result<Value, Error> {
+        let mut last = Error::Data("the game was not found".into());
+        let signed_in = self.signed_in();
+        for cbit in [0, 1] {
+            let pars = json!({ "metaGame": META_GAME, "id": id, "cbit": cbit });
+            let attempts = if signed_in { vec![true, false] } else { vec![false] };
+            for authenticated in attempts {
+                let result = if authenticated {
+                    self.auth("get_game", pars.clone()).await
+                } else {
+                    self.open("get_game", pars.clone()).await
+                };
+                match result {
+                    Ok(body) => {
+                        if let Some(game) = game_body(body) {
+                            return Ok(game);
+                        }
+                    }
+                    Err(e) => last = e,
+                }
+            }
+        }
+        Err(last)
     }
 
     async fn finish(&self, tokens: Tokens) -> Result<LoggedIn, Error> {
@@ -240,6 +413,18 @@ fn rows_challenges(list: &[Value]) -> Vec<crate::lobby::Challenge> {
     )
     .map(|snapshot| snapshot.challenges)
     .unwrap_or_default()
+}
+
+fn game_body(body: Value) -> Option<Value> {
+    let game = match body.get("game") {
+        Some(game) if !game.is_null() => game.clone(),
+        _ => body,
+    };
+    if game.get("players").is_some() || game.get("state").is_some() || game.get("id").is_some() {
+        Some(game)
+    } else {
+        None
+    }
 }
 
 /// A body whose only field is `message` is how the API reports a failure.

@@ -5,6 +5,14 @@
  */
 export type ApGameView = { id: string, gold: string, silver: string, goldId: string, silverId: string, goldClock: string | null, silverClock: string | null, goldToMove: boolean | null, variants: string, moves: number, 
 /**
+ * The seat's rating for this game's variants, as Abstract Play prints it.
+ */
+goldRating: string | null, 
+/**
+ * The seat's rating for this game's variants, as Abstract Play prints it.
+ */
+silverRating: string | null, 
+/**
  * An arena game, rather than correspondence.
  */
 live: boolean, };

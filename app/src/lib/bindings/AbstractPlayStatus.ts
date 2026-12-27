@@ -16,4 +16,9 @@ savedUsername: string | null,
 /**
  * Where Chat room opens. Abstract Play's chat is this Discord.
  */
-discordUrl: string, };
+discordUrl: string, 
+/**
+ * The dev server (`play.dev.abstractplay.com`) rather than production.
+ * A remembered login is not shared between the two.
+ */
+dev: boolean, };

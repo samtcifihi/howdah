@@ -1,9 +1,9 @@
 //! The lists the abstractplay.com homepage shows.
 //!
 //! Everything here is public except a logged-in player's own games, which
-//! [`crate::Client::my_games`] adds from `me_dashboard`. Ratings are not in
-//! any public query this crate has found, so online players sort by name
-//! until a ratings feed is wired; the field is there for that.
+//! [`crate::Client::my_rows`] adds from `me_dashboard`. Ratings are filled
+//! afterwards from the daily statistics file ([`crate::ratings`]): this
+//! parser only leaves the fields empty.
 
 use serde_json::Value;
 
@@ -34,6 +34,8 @@ pub struct Seat {
     pub id: String,
     /// Remaining time in milliseconds, when the list carried it.
     pub remaining_ms: Option<i64>,
+    /// The rating for this game's variants, as Abstract Play prints it.
+    pub rating: Option<String>,
 }
 
 impl Seat {
@@ -85,6 +87,11 @@ pub struct FinishedGame {
     pub id: String,
     pub gold: String,
     pub silver: String,
+    pub gold_id: String,
+    pub silver_id: String,
+    /// The rating for this game's variants, as Abstract Play prints it.
+    pub gold_rating: Option<String>,
+    pub silver_rating: Option<String>,
     /// `Some(true)` gold won, `Some(false)` silver won, `None` a draw or unknown.
     pub gold_won: Option<bool>,
     pub variants: Vec<String>,
@@ -108,8 +115,11 @@ pub struct OnlinePlayer {
     pub id: String,
     pub name: String,
     pub country: String,
-    /// Abstract Play's Arimaa rating for the default variants, when known.
+    /// The default-variants rating Abstract Play shows (rating − 2×RD),
+    /// when the daily file has one.
     pub rating: Option<i32>,
+    /// That rating's deviation, rounded.
+    pub rd: Option<i32>,
 }
 
 /// A player the opponent box can suggest.
@@ -130,6 +140,9 @@ pub struct LobbySnapshot {
     pub tables: Vec<LiveTable>,
     pub online: Vec<OnlinePlayer>,
     pub suggestions: Vec<DirectoryPlayer>,
+    /// Whether a ratings download contributed. False leaves `rating` empty
+    /// and online players sorted by name.
+    pub ratings_known: bool,
 }
 
 /// Builds the snapshot from the public query documents.
@@ -183,6 +196,7 @@ pub fn snapshot(
                 name: name.clone(),
                 country: text(user, "country").unwrap_or("").to_string(),
                 rating: None,
+                rd: None,
             });
         }
         if seen_week || in_games {
@@ -192,7 +206,22 @@ pub fn snapshot(
     online.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.id.cmp(&b.id)));
     suggestions.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.id.cmp(&b.id)));
     suggestions.dedup_by(|a, b| a.id == b.id);
-    Ok(LobbySnapshot { challenges, current, recent, tables, online, suggestions })
+    Ok(LobbySnapshot { challenges, current, recent, tables, online, suggestions, ratings_known: false })
+}
+
+/// Lower-case display name to user id, for a finished game that names a
+/// player without their id.
+pub fn name_ids(users: &Value) -> std::collections::HashMap<String, String> {
+    let mut map = std::collections::HashMap::new();
+    let Some(list) = users.as_array() else { return map };
+    for user in list {
+        let id = text(user, "id").unwrap_or("").to_string();
+        let name = text(user, "name").unwrap_or("").trim().to_lowercase();
+        if !id.is_empty() && !name.is_empty() {
+            map.entry(name).or_insert(id);
+        }
+    }
+    map
 }
 
 fn parse_challenges(list: &[Value]) -> Result<Vec<Challenge>, Error> {
@@ -288,6 +317,7 @@ fn seat(player: &Value) -> Seat {
         name: text(player, "name").unwrap_or("?").to_string(),
         id: text(player, "id").unwrap_or("").to_string(),
         remaining_ms: remaining,
+        rating: None,
     }
 }
 
@@ -316,6 +346,10 @@ fn parse_recent(value: &Value) -> Result<Vec<FinishedGame>, Error> {
             id: text(item, "id").unwrap_or("").to_string(),
             gold: text(&players[0], "name").unwrap_or("?").to_string(),
             silver: text(&players[1], "name").unwrap_or("?").to_string(),
+            gold_id: text(&players[0], "id").unwrap_or("").to_string(),
+            silver_id: text(&players[1], "id").unwrap_or("").to_string(),
+            gold_rating: None,
+            silver_rating: None,
             gold_won,
             variants: strings(item.get("variants")),
             moves: flex_u32(item.get("numMoves")).unwrap_or(0),

@@ -7,7 +7,7 @@ use tauri::State;
 use crate::backend::{self, Backend};
 use crate::base::BaseStatus;
 use crate::dto::{
-    AbstractPlayChallengeInput, AbstractPlayLobby, AbstractPlayStatus, AnalysisMode, ApiError,
+    AbstractPlayChallengeInput, AbstractPlayLobby, AbstractPlayStatus, AnalysisMode, ApGameNotes, ApiError,
     ArchivedTestView, BotInfoView, ChatArchiveDay, ChatArchiveEarlier, ChatArchiveMonth, ChatMessageView,
     ChatRoomView, EngineCatalogView, EngineIdentity, EngineOption, EngineOutput, EngineSpec, ExplorerView,
     GameCommentView, GameroomGames, GameroomStatus, LibraryFilter, LibraryPageView, MatchSpec, MoveReplay,
@@ -495,6 +495,11 @@ pub fn abstractplay_status(state: State<Backend>) -> AbstractPlayStatus {
 }
 
 #[tauri::command]
+pub fn abstractplay_use_dev(state: State<Backend>, dev: bool) -> AbstractPlayStatus {
+    state.abstractplay_use_dev(dev)
+}
+
+#[tauri::command]
 pub async fn abstractplay_login(
     state: State<'_, Backend>,
     username: String,
@@ -556,6 +561,20 @@ pub async fn abstractplay_set_player_note(
     note: String,
 ) -> Result<(), ApiError> {
     state.abstractplay_set_player_note(&subject_id, &note).await
+}
+
+#[tauri::command]
+pub async fn abstractplay_game_notes(state: State<'_, Backend>, id: String) -> Result<ApGameNotes, ApiError> {
+    state.abstractplay_game_notes(&id).await
+}
+
+#[tauri::command]
+pub async fn abstractplay_set_game_note(
+    state: State<'_, Backend>,
+    id: String,
+    note: String,
+) -> Result<(), ApiError> {
+    state.abstractplay_set_game_note(&id, &note).await
 }
 
 #[tauri::command]

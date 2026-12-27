@@ -12,6 +12,7 @@
 <div class="screen">
   <header>
     <h1>abstractplay.com</h1>
+    {#if abstractplay.dev}<span class="dev">Dev server</span>{/if}
     <span class="spacer"></span>
     {#if abstractplay.user}
       <span class="who">Logged in as <strong>{abstractplay.user}</strong></span>
@@ -62,6 +63,13 @@
   h1 {
     margin: 0;
     font-size: 20px;
+  }
+  .dev {
+    font-size: 12px;
+    color: var(--warn);
+    border: 1px solid var(--warn);
+    border-radius: 8px;
+    padding: 1px 6px;
   }
   .who {
     font-size: 13px;

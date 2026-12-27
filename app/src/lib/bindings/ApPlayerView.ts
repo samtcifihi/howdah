@@ -5,6 +5,11 @@
  */
 export type ApPlayerView = { id: string, name: string, country: string, 
 /**
- * The default-variants Arimaa rating, when a feed provides it.
+ * The default-variants rating Abstract Play shows: the conservative
+ * Glicko (rating − 2×RD), rounded.
  */
-rating: number | null, };
+rating: number | null, 
+/**
+ * That rating's deviation, rounded, shown beside it.
+ */
+rd: number | null, };

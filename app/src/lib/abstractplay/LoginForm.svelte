@@ -2,7 +2,6 @@
   // Sign in to Abstract Play. A saved login fills the username; the
   // password field then says the refresh token is saved. The password
   // itself is not stored.
-  import { untrack } from 'svelte';
   import { abstractplay } from './store.svelte';
 
   const savedName = (key: string) => {
@@ -13,12 +12,25 @@
     }
   };
 
-  let username = $state(untrack(() => abstractplay.savedUser) ?? savedName('abstractplay.username'));
+  let username = $state('');
   let password = $state('');
-  let remember = $state(untrack(() => abstractplay.savedUser != null));
+  let remember = $state(false);
+  let seen = '';
   const usesSaved = $derived(
     abstractplay.savedUser != null && username.trim() === abstractplay.savedUser && password === '',
   );
+
+  // A different server, or a different remembered name, replaces what was typed.
+  $effect(() => {
+    const dev = abstractplay.dev;
+    const saved = abstractplay.savedUser;
+    const key = `${dev}:${saved ?? ''}`;
+    if (key === seen) return;
+    seen = key;
+    username = saved ?? savedName(dev ? 'abstractplay.dev.username' : 'abstractplay.username');
+    remember = saved != null;
+    password = '';
+  });
 
   function login(e: SubmitEvent) {
     e.preventDefault();
@@ -29,6 +41,16 @@
 <form class="card login" onsubmit={login} aria-labelledby="ap-login-title">
   <h2 id="ap-login-title">Log in to Abstract Play</h2>
   <p class="hint">Playing and accepting challenges need an Abstract Play account. The lists below do not.</p>
+  <label class="check">
+    <input
+      type="checkbox"
+      checked={abstractplay.dev}
+      disabled={abstractplay.busy}
+      onchange={(e) => void abstractplay.setDev(e.currentTarget.checked)}
+    />
+    The dev server
+  </label>
+  <p class="hint small">play.dev.abstractplay.com. A remembered login here is kept apart from the main server.</p>
   <label for="ap-user">Username or email</label>
   <!-- svelte-ignore a11y_autofocus -->
   <input id="ap-user" bind:value={username} autocomplete="username" autofocus={!username} />

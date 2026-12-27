@@ -17,8 +17,8 @@ use std::collections::HashMap;
 use cognito_srp::SrpClient;
 use serde_json::{Value, json};
 
+use crate::COGNITO_REGION;
 use crate::error::Error;
-use crate::{COGNITO_CLIENT_ID, COGNITO_POOL_ID, COGNITO_REGION};
 
 /// What a successful sign-in or refresh yields. The id token is what
 /// `authQuery` expects; the refresh token is what "remember me" keeps.
@@ -31,20 +31,27 @@ pub struct Tokens {
     pub username: String,
 }
 
-/// Signs in with the login name and password.
-pub async fn login(http: &reqwest::Client, username: &str, password: &str) -> Result<Tokens, Error> {
+/// Signs in with the login name and password, against one Cognito app
+/// client. Production and the dev server are different pools.
+pub async fn login(
+    http: &reqwest::Client,
+    username: &str,
+    password: &str,
+    pool_id: &str,
+    client_id: &str,
+) -> Result<Tokens, Error> {
     let username = username.trim();
     if username.is_empty() || password.is_empty() {
         return Err(Error::Api("enter a login name and a password".into()));
     }
-    let srp = SrpClient::new(username, password, COGNITO_POOL_ID, COGNITO_CLIENT_ID, None);
+    let srp = SrpClient::new(username, password, pool_id, client_id, None);
     let params = srp.get_auth_params().map_err(|e| Error::Api(e.to_string()))?;
     let started = cognito(
         http,
         "AWSCognitoIdentityProviderService.InitiateAuth",
         json!({
             "AuthFlow": "USER_SRP_AUTH",
-            "ClientId": COGNITO_CLIENT_ID,
+            "ClientId": client_id,
             "AuthParameters": params,
         }),
     )
@@ -60,7 +67,7 @@ pub async fn login(http: &reqwest::Client, username: &str, password: &str) -> Re
         "AWSCognitoIdentityProviderService.RespondToAuthChallenge",
         json!({
             "ChallengeName": "PASSWORD_VERIFIER",
-            "ClientId": COGNITO_CLIENT_ID,
+            "ClientId": client_id,
             "ChallengeResponses": responses,
         }),
     )
@@ -70,13 +77,13 @@ pub async fn login(http: &reqwest::Client, username: &str, password: &str) -> Re
 
 /// Exchanges a refresh token for a new id token. Cognito may not rotate
 /// the refresh token; `previous` is kept when the answer has none.
-pub async fn refresh(http: &reqwest::Client, refresh_token: &str) -> Result<Tokens, Error> {
+pub async fn refresh(http: &reqwest::Client, refresh_token: &str, client_id: &str) -> Result<Tokens, Error> {
     let answered = cognito(
         http,
         "AWSCognitoIdentityProviderService.InitiateAuth",
         json!({
             "AuthFlow": "REFRESH_TOKEN_AUTH",
-            "ClientId": COGNITO_CLIENT_ID,
+            "ClientId": client_id,
             "AuthParameters": { "REFRESH_TOKEN": refresh_token },
         }),
     )

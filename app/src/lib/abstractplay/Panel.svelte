@@ -2,9 +2,9 @@
   // Players, Watch, Finished games, and one player's page. Each is a
   // panel under abstractplay.com, opened from the homepage.
   import Icon from '../Icon.svelte';
-  import { api, errorMessage } from '../api';
   import type { ApFinishedView } from '../bindings/ApFinishedView';
-  import { AP_PANELS, type ApTab, abstractplay, profileId } from './store.svelte';
+  import PlayerNote from './PlayerNote.svelte';
+  import { AP_PANELS, type ApTab, abstractplay, profileId, ratingLabel } from './store.svelte';
 
   let { panel, onClose }: { panel: ApTab; onClose: () => void } = $props();
 
@@ -16,40 +16,16 @@
   );
 
   let query = $state('');
-  let note = $state('');
-  let noteLoaded = $state<string | null>(null);
-  let noteError = $state<string | null>(null);
-  let noteBusy = $state(false);
-  const noteBytes = $derived(new TextEncoder().encode(note).length);
 
   const id = $derived(profileId(panel));
-  $effect(() => {
-    const subject = id;
-    note = '';
-    noteLoaded = null;
-    noteError = null;
-    if (!subject || !abstractplay.user) return;
-    let gone = false;
-    void api
-      .abstractPlayPlayerNote(subject)
-      .then((text) => {
-        if (!gone) {
-          note = text;
-          noteLoaded = text;
-        }
-      })
-      .catch((e) => {
-        if (!gone) noteError = errorMessage(e);
-      });
-    return () => {
-      gone = true;
-    };
-  });
 
   const players = $derived.by(() => {
     const lobby = abstractplay.lobby;
     if (!lobby) return [];
-    const byId = new Map<string, { id: string; name: string; country: string; rating: number | null }>();
+    const byId = new Map<
+      string,
+      { id: string; name: string; country: string; rating: number | null; rd: number | null }
+    >();
     for (const p of [...lobby.online, ...lobby.suggestions]) byId.set(p.id, p);
     const q = query.trim().toLowerCase();
     return [...byId.values()]
@@ -77,20 +53,6 @@
   function finishedMeta(g: ApFinishedView): string {
     return [g.result, g.variants, g.moves ? `${g.moves} moves` : null].filter(Boolean).join(' · ');
   }
-
-  async function saveNote() {
-    if (!id) return;
-    noteBusy = true;
-    noteError = null;
-    try {
-      await api.abstractPlaySetPlayerNote(id, note);
-      noteLoaded = note;
-    } catch (e) {
-      noteError = errorMessage(e);
-    } finally {
-      noteBusy = false;
-    }
-  }
 </script>
 
 <div class="screen">
@@ -105,22 +67,24 @@
       <input bind:value={query} placeholder="Filter players" aria-label="Filter players" />
     </div>
     {#if abstractplay.lobby && !abstractplay.lobby.ratingsKnown}
-      <p class="hint">
-        Sorted by name. Ratings aren't in Abstract Play's public lists, so this isn't the rating order yet.
-      </p>
+      <p class="hint">Ratings from Abstract Play's daily statistics didn't load, so this list is sorted by name.</p>
+    {:else if abstractplay.lobby?.ratingsKnown}
+      <p class="hint">Sorted by the default-variants rating Abstract Play shows, from the daily statistics.</p>
     {/if}
     {#if players.length === 0}
       <p class="empty">No players.</p>
     {:else}
       <ul class="list" aria-label="Players">
         {#each players as p (p.id)}
+          {@const label = ratingLabel(p.rating, p.rd)}
           <li>
             <button class="row" onclick={() => abstractplay.showProfile(p)}>
               <span class="name">{p.name}</span>
               {#if p.country}<span class="meta">{p.country}</span>{/if}
-              {#if p.rating != null}<span class="rating">{p.rating}</span>{/if}
+              {#if label}<span class="rating">{label}</span>{/if}
               <Icon name="user" size={16} />
             </button>
+            <button class="subtle" onclick={() => abstractplay.showProfile(p)}>Note</button>
           </li>
         {/each}
       </ul>
@@ -145,7 +109,9 @@
             <span class="row-text">
               <span class="row-line">
                 {#if g.live}<span class="badge">Live</span>{/if}
-                {g.gold} vs {g.silver}
+                {g.gold}{g.goldRating ? ` ${g.goldRating}` : ''} vs {g.silver}{g.silverRating
+                  ? ` ${g.silverRating}`
+                  : ''}
               </span>
               <span class="meta">{g.variants}{g.moves ? ` · ${g.moves} moves` : ''}</span>
             </span>
@@ -167,7 +133,11 @@
         {#each finished as g (g.id)}
           <li>
             <span class="row-text">
-              <span class="row-line">{g.gold} vs {g.silver}</span>
+              <span class="row-line"
+                >{g.gold}{g.goldRating ? ` ${g.goldRating}` : ''} vs {g.silver}{g.silverRating
+                  ? ` ${g.silverRating}`
+                  : ''}</span
+              >
               <span class="meta">{finishedMeta(g)}</span>
             </span>
             <button onclick={() => abstractplay.openGame(g.id, true)} disabled={abstractplay.busy}>Open</button>
@@ -180,13 +150,16 @@
     </p>
   {:else if id}
     {@const player = abstractplay.playerOf(id)}
+    {@const rating = player ? ratingLabel(player.rating, player.rd) : ''}
     <section class="card">
       <h2>{abstractplay.profileName(id)}</h2>
       {#if player?.country}<p class="meta">{player.country}</p>{/if}
-      {#if player?.rating != null}
-        <p>Rating {player.rating}</p>
+      {#if rating}
+        <p>Rating {rating}</p>
+      {:else if abstractplay.lobby && !abstractplay.lobby.ratingsKnown}
+        <p class="hint">Ratings from Abstract Play's daily statistics didn't load.</p>
       {:else}
-        <p class="hint">No default-variants Arimaa rating from the public lists.</p>
+        <p class="hint">No default-variants Arimaa rating in the daily statistics.</p>
       {/if}
     </section>
     <section class="card">
@@ -198,7 +171,11 @@
           {#each profileGames as g (g.id)}
             <li>
               <span class="row-text">
-                <span class="row-line">{g.gold} vs {g.silver}</span>
+                <span class="row-line"
+                  >{g.gold}{g.goldRating ? ` ${g.goldRating}` : ''} vs {g.silver}{g.silverRating
+                    ? ` ${g.silverRating}`
+                    : ''}</span
+                >
                 <span class="meta">{finishedMeta(g)}</span>
               </span>
               <button onclick={() => abstractplay.openGame(g.id, true)} disabled={abstractplay.busy}>Open</button>
@@ -208,24 +185,7 @@
       {/if}
     </section>
     <section class="card">
-      <h2>Player notes</h2>
-      {#if !abstractplay.user}
-        <p class="empty">Log in to read or edit your private note.</p>
-      {:else if abstractplay.user === abstractplay.profileName(id)}
-        <p class="empty">Notes about yourself aren't kept.</p>
-      {:else}
-        <textarea bind:value={note} rows="5" aria-label="Private note about {abstractplay.profileName(id)}"></textarea>
-        <p class="count" class:over={noteBytes > 2000}>{noteBytes}/2000 bytes</p>
-        {#if noteError}<p class="error" role="alert">{noteError}</p>{/if}
-        <button
-          class="primary"
-          onclick={saveNote}
-          disabled={noteBusy || noteBytes > 2000 || noteLoaded == null || note === noteLoaded}
-        >
-          {noteBusy ? 'Saving…' : 'Save note'}
-        </button>
-        <p class="hint">Private to you. HTML isn't allowed. The limit is 2000 UTF-8 bytes, as on Abstract Play.</p>
-      {/if}
+      <PlayerNote subjectId={id} name={abstractplay.profileName(id)} />
     </section>
   {/if}
 </div>
@@ -253,18 +213,6 @@
   }
   section.card {
     margin-bottom: 16px;
-  }
-  textarea {
-    width: 100%;
-    resize: vertical;
-  }
-  .count {
-    margin: 4px 0;
-    font-size: 12px;
-    color: var(--muted);
-  }
-  .count.over {
-    color: var(--warn);
   }
   button.row {
     display: flex;

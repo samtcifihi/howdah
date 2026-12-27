@@ -18,7 +18,7 @@ mine: Array<ApGameView>,
  */
 myChallenges: Array<ApChallengeView>, 
 /**
- * False while no ratings feed is known, so `rating` is empty and
- * online players are sorted by name.
+ * False when the daily ratings file could not be loaded, so `rating`
+ * is empty and online players are sorted by name.
  */
 ratingsKnown: boolean, };
