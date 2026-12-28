@@ -12,7 +12,9 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls", "j
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["time", "sync", "macros"] }
+tokio = { workspace = true, features = ["rt", "time", "sync", "macros"] }
+tokio-tungstenite = { version = "0.26", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 cognito_srp = "0.1.2"
 
 [dev-dependencies]

@@ -3,7 +3,7 @@
 How Howdah talks to [Abstract Play](https://play.abstractplay.com) for
 Arimaa only. The code is `crates/howdah-abstractplay` (the HTTP client),
 `app/src-tauri/src/abstractplay.rs` (login and the lobby) and `aplay.rs`
-(a seat: polling, sending moves, chat and resign). The board is Howdah's.
+(a seat: the socket, sending moves, chat and resign). The board is Howdah's.
 
 ## What works
 
@@ -31,11 +31,25 @@ Arimaa only. The code is `crates/howdah-abstractplay` (the HTTP client),
 - **Play**, on one of your games, sits you at it. You are the human and
   your opponent is remote. A move you commit is sent: `submit_move` for
   correspondence (with the server's move number) and `submit_arena_move`
-  for a live table. The game is polled — about once a second while it's
-  live, every 15 seconds by post, every 30 once it's over. There is no
-  websocket. A move the server refuses stays in the tree as a plan, and
-  the reason is shown on the game's panel. Resign and the in-game chat
-  use that same panel.
+  for a live table. One websocket per login says when a game changed;
+  the move itself still arrives by `get_game`. While that socket is up
+  the board asks again about every half minute in a live game, every
+  three minutes by post, and about every two minutes once the game is
+  over. If it drops, a live game asks every few seconds and a postal
+  game about every twenty seconds. Reconnecting a live game spends a
+  budget under Abstract Play's connect caps (6 a minute, 30 an hour,
+  80 a day) so the website on the same address still has room; with
+  nothing live, a failed connect waits instead of trying again at once.
+  Presence goes out every eight minutes, two minutes before an idle
+  socket would be dropped, and the connection is opened again before
+  the two-hour limit. An arena table is watched even with no board
+  open, so the server does not abandon it (five minutes with no
+  watcher). Both seats have to say the board is up before an arena
+  clock starts; Howdah sends that once the board is open and until the
+  first move, and takes it back if the board closes before then. A move
+  the server refuses stays in the tree as a plan, and the reason is
+  shown on the game's panel. Resign and the in-game chat use that same
+  panel.
 - **Review**, Watch, and opening a finished game still load the record
   and do not send moves. The record's `Site` is `play.abstractplay.com`
   (or the dev host), and its `GoldRating` and `SilverRating` tags are
@@ -70,7 +84,7 @@ Arimaa only. The code is `crates/howdah-abstractplay` (the HTTP client),
 - Arena color choice is not sent: Abstract Play seats a live table
   itself.
 - A game opened with Review or Watch does not follow new moves. Play
-  does, for a game you are in.
+  does.
 
 ## The server
 
@@ -89,4 +103,11 @@ Arimaa only. The code is `crates/howdah-abstractplay` (the HTTP client),
 - Endless Endgame games start from a set position, so the first move is
   numbered `2g`, which is Howdah's rule for a position that is not the
   opening setup.
+- The websocket (`wss://`, the same hosts the website uses) does not
+  carry moves. A `game`, `chat`, `arena_sync`, `arena_launch` or
+  `arena_table` message for Arimaa is a reason to call `get_game`
+  again. `watchGames` is what keeps an arena table from being abandoned.
+  The id token is refreshed in memory when it is close to expiry; the
+  refresh token is still written to disk only when the login is
+  remembered.
 - Tests use saved responses. Nothing in CI calls Abstract Play.

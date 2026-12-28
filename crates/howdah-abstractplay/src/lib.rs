@@ -9,7 +9,8 @@
 //! fetched game into a Howdah record by replaying the server's step list,
 //! so a board can show it. [`play`] is the same game as a seat: the moves
 //! to show, and [`move_for_server`] for the notation a submitted move uses.
-//! The app follows the game and sends the moves.
+//! The app follows the game and sends the moves. A websocket says when
+//! to fetch again; the move itself still arrives by `get_game`.
 //!
 //! Ratings come from the daily statistics file ([`ratings`]), not from a
 //! query. Production and the dev server are the same shape of API with
@@ -28,6 +29,7 @@ mod lobby;
 mod play;
 mod ratings;
 mod replay;
+mod socket;
 
 pub use auth::{Tokens, login, refresh};
 pub use challenge::{
@@ -44,6 +46,7 @@ pub use lobby::{
 pub use play::{CHAT_MAX, ChatComment, Playing, move_for_server, playing_of};
 pub use ratings::{RATINGS_URL, Ratings, rating_pool};
 pub use replay::{Played, played, record_from_game};
+pub use socket::GameWatch;
 
 /// Abstract Play's production API, the same one the website uses.
 pub const API_ROOT: &str = "https://7n1lziet28.execute-api.us-east-1.amazonaws.com/prod/";

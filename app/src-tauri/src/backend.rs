@@ -1976,7 +1976,8 @@ impl Backend {
 
     /// Plays Abstract Play game `game_id` in session `id`. The signed-in
     /// player sits when the game is theirs; otherwise the board watches.
-    /// Moves they commit are sent, and the opponent's moves arrive on a poll.
+    /// Moves they commit are sent. The opponent's arrive when the socket
+    /// says the game changed, and by a slow poll if it does not.
     pub async fn abstractplay_play(&self, id: SessionId, game_id: &str) -> Result<(), ApiError> {
         let handle = self.handle(id)?;
         let target = gameroom::Target {

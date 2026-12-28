@@ -54,18 +54,31 @@ impl Site {
             Site::Dev => "play.dev.abstractplay.com",
         }
     }
+
+    /// The websocket the website uses for this server.
+    pub fn ws_url(self) -> &'static str {
+        match self {
+            Site::Production => "wss://2ce8ziwh86.execute-api.us-east-1.amazonaws.com/prod",
+            Site::Dev => "wss://qwmw4fb0l6.execute-api.us-east-1.amazonaws.com/dev",
+        }
+    }
 }
 
 /// A handle on Abstract Play. Cheap to clone; the token and the ratings
 /// cache are shared.
 #[derive(Clone)]
 pub struct Client {
-    http: reqwest::Client,
-    site: Site,
+    pub(crate) http: reqwest::Client,
+    pub(crate) site: Site,
     open_url: String,
     auth_url: String,
-    token: Arc<Mutex<Option<String>>>,
+    pub(crate) token: Arc<Mutex<Option<String>>>,
+    /// Kept in memory so the socket can renew an id token. It is written
+    /// to disk only when the user asks to be remembered, which the app
+    /// decides.
+    pub(crate) refresh: Arc<Mutex<Option<String>>>,
     ratings: Arc<Mutex<RatingCache>>,
+    pub(crate) hub: Arc<crate::socket::Hub>,
 }
 
 struct RatingCache {
@@ -115,7 +128,9 @@ impl Client {
             open_url: format!("{root}query"),
             auth_url: format!("{root}authQuery"),
             token: Arc::new(Mutex::new(None)),
+            refresh: Arc::new(Mutex::new(None)),
             ratings: Arc::new(Mutex::new(RatingCache { book: Ratings::default(), until: None })),
+            hub: crate::socket::Hub::new(),
         })
     }
 
@@ -211,6 +226,8 @@ impl Client {
 
     pub async fn logout(&self) {
         *self.token.lock().await = None;
+        *self.refresh.lock().await = None;
+        self.hub.poke();
     }
 
     /// `me_dashboard`: the signed-in player's games and challenges.
@@ -310,6 +327,29 @@ impl Client {
     /// Resigns. The result comes back on the next read of the game.
     pub async fn resign(&self, id: &str, move_number: usize, arena: bool) -> Result<(), Error> {
         self.submit_turn(id, "resign", move_number, arena).await
+    }
+
+    /// Tells Abstract Play this board is up, so an arena countdown can
+    /// start. Both seats must call it. A game that has already started,
+    /// or a seat that isn't playing, comes back as an error and is the
+    /// caller's to ignore.
+    pub async fn arena_play_ready(&self, id: &str) -> Result<(), Error> {
+        self.auth("arena_play_ready", json!({ "metaGame": META_GAME, "id": id })).await?;
+        Ok(())
+    }
+
+    /// Withdraws this seat's ready ping. Closing the board during the
+    /// arena countdown, before the clock is running, calls it.
+    pub async fn arena_play_stand_down(&self, id: &str) -> Result<(), Error> {
+        self.auth("arena_play_stand_down", json!({ "metaGame": META_GAME, "id": id })).await?;
+        Ok(())
+    }
+
+    /// The arena table this login is sitting, if any. The id is the
+    /// game's id once the table starts.
+    pub async fn my_arena_table(&self) -> Result<Option<String>, Error> {
+        let body = self.auth("get_my_arena_table", json!({})).await?;
+        Ok(table_id(&body))
     }
 
     /// Sends a chat line. Longer than [`crate::CHAT_MAX`] UTF-16 code units
@@ -416,6 +456,7 @@ impl Client {
 
     async fn finish(&self, tokens: Tokens) -> Result<LoggedIn, Error> {
         *self.token.lock().await = Some(tokens.id_token);
+        *self.refresh.lock().await = tokens.refresh_token.clone();
         let name = self.me_name().await.unwrap_or(tokens.username);
         Ok(LoggedIn { name, user_id: tokens.user_id, refresh_token: tokens.refresh_token })
     }
@@ -524,6 +565,14 @@ fn lone_message_error(value: &Value) -> bool {
     !message.to_ascii_lowercase().contains("success")
 }
 
+fn table_id(body: &Value) -> Option<String> {
+    let table = body.get("table").filter(|v| !v.is_null());
+    let source = table.unwrap_or(body);
+    ["tableId", "id", "gameId"].iter().find_map(|key| {
+        source.get(*key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
+    })
+}
+
 fn find_name(value: &Value) -> Option<String> {
     let direct = value.get("name").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
     if let Some(name) = direct {
@@ -547,5 +596,12 @@ mod tests {
         assert!(!lone_message_error(&json!({ "message": "Successfully added challenge" })));
         assert!(lone_message_error(&json!({ "message": "Unknown type undefined" })));
         assert!(!lone_message_error(&json!({ "games": [] })));
+    }
+
+    #[test]
+    fn an_arena_table_id_comes_from_the_table() {
+        assert_eq!(table_id(&json!({ "table": { "tableId": "abc" } })).as_deref(), Some("abc"));
+        assert_eq!(table_id(&json!({ "table": null })), None);
+        assert_eq!(table_id(&json!({ "gameId": "abc" })).as_deref(), Some("abc"));
     }
 }

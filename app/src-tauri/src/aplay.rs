@@ -3,9 +3,10 @@
 //! The session is the same kind of match as an arimaa.com game: the user
 //! is the human on their side, the opponent is remote, and a move they
 //! commit stays outgoing until the server's list has it
-//! ([`Session::outgoing_move`], [`Session::sync_remote`]). This task polls
-//! `get_game` and sends that move. Arena games use `submit_arena_move`;
-//! correspondence uses `submit_move`. There is no websocket.
+//! ([`Session::outgoing_move`], [`Session::sync_remote`]). This task
+//! fetches `get_game` when the shared websocket says the game changed,
+//! and on a slow poll in case that connection drops. Arena games use
+//! `submit_arena_move`; correspondence uses `submit_move`.
 //!
 //! Takebacks are not Abstract Play's teaching undo, so they are not asked.
 //! Dicey and free-setup legality are the server's: a move it refuses comes
@@ -96,6 +97,9 @@ pub struct Seat {
 struct Snap {
     stack_len: usize,
     arena: bool,
+    /// Arena, not over, and no moves yet: the countdown has not started
+    /// (or has not been left). Closing the board withdraws the ready ping.
+    launch: bool,
     chat_at: i64,
     players: [(String, String); 2],
 }
@@ -114,6 +118,7 @@ impl Seat {
     }
 
     pub fn stop(&mut self) -> WatchView {
+        self.stand_down();
         for task in [self.task.take(), self.sender.take()].into_iter().flatten() {
             task.abort();
         }
@@ -165,10 +170,33 @@ impl Seat {
                 .map_err(ap_error)
         }))
     }
+
+    /// Takes the ready ping back when the board goes away before the first
+    /// move, so an arena countdown that has not started does not start.
+    fn stand_down(&self) {
+        if !self.seated {
+            return;
+        }
+        let mut snap = lock(&self.snap);
+        if !snap.launch {
+            return;
+        }
+        snap.launch = false;
+        let client = self.client.clone();
+        let id = self.id.clone();
+        drop(snap);
+        if tokio::runtime::Handle::try_current().is_err() {
+            return;
+        }
+        tauri::async_runtime::spawn(async move {
+            let _ = client.arena_play_stand_down(&id).await;
+        });
+    }
 }
 
 impl Drop for Seat {
     fn drop(&mut self) {
+        self.stand_down();
         for task in [self.task.take(), self.sender.take()].into_iter().flatten() {
             task.abort();
         }
@@ -228,6 +256,7 @@ pub async fn open(
             view.clone(),
             snap.clone(),
             wake.clone(),
+            game.live && !game.over,
         );
         tauri::async_runtime::spawn(run)
     };
@@ -338,6 +367,7 @@ fn snap_of(game: &Playing) -> Snap {
     Snap {
         stack_len: game.stack_len,
         arena: game.live,
+        launch: game.live && !game.over && game.moves.is_empty(),
         chat_at: game.stack_len.saturating_sub(1) as i64,
         players: [(game.gold_id.clone(), game.gold.clone()), (game.silver_id.clone(), game.silver.clone())],
     }
@@ -379,13 +409,18 @@ fn chat_of(game: &Playing) -> Vec<ChatLineView> {
         .collect()
 }
 
-fn interval(game: &Playing) -> Duration {
-    if game.over {
-        Duration::from_secs(30)
+/// How long to wait for the socket before asking the server again.
+/// A live game with no moves yet is the arena countdown, which stays
+/// short even while the socket is up.
+fn again_in(game: &Playing, connected: bool) -> Duration {
+    if game.live && !game.over && game.moves.is_empty() {
+        Duration::from_secs(3)
+    } else if game.over {
+        Duration::from_secs(120)
     } else if game.live {
-        Duration::from_secs(1)
+        Duration::from_secs(if connected { 30 } else { 3 })
     } else {
-        Duration::from_secs(15)
+        Duration::from_secs(if connected { 180 } else { 20 })
     }
 }
 
@@ -397,7 +432,9 @@ async fn follow(
     view: Arc<Mutex<WatchView>>,
     snap: Arc<Mutex<Snap>>,
     wake: Arc<Notify>,
+    initial_live: bool,
 ) {
+    let socket = client.watch_game(&id, initial_live);
     loop {
         let wait = {
             if lock(&target.session).generation() != generation {
@@ -425,7 +462,14 @@ async fn follow(
                             *lock(&snap) = snap_of(&game);
                             publish(&target, &view, &game);
                             wake.notify_one();
-                            interval(&game)
+                            socket.set_live(game.live && !game.over);
+                            // Both seats have to say the board is up before an
+                            // arena clock starts. A spectator does not.
+                            if lock(&view).side.is_some() && game.live && !game.over && game.moves.is_empty()
+                            {
+                                let _ = client.arena_play_ready(&id).await;
+                            }
+                            again_in(&game, socket.connected())
                         }
                         Err(e) => {
                             drop(session);
@@ -440,7 +484,10 @@ async fn follow(
                 }
             }
         };
-        tokio::time::sleep(wait).await;
+        tokio::select! {
+            _ = socket.changed() => {}
+            _ = tokio::time::sleep(wait) => {}
+        }
     }
 }
 

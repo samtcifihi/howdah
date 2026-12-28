@@ -135,6 +135,15 @@ fn tokens_from(
     Ok(Tokens { id_token, access_token, refresh_token, username, user_id })
 }
 
+/// Unix expiry of an id token, from its payload, without checking the
+/// signature. `None` when the token has no `exp`.
+pub(crate) fn token_expiry(token: &str) -> Option<i64> {
+    let payload = token.split('.').nth(1)?;
+    let bytes = base64url(payload)?;
+    let value: Value = serde_json::from_slice(&bytes).ok()?;
+    value.get("exp").and_then(Value::as_i64)
+}
+
 fn string_map(value: Option<&Value>) -> Result<HashMap<String, String>, Error> {
     let Some(object) = value.and_then(Value::as_object) else {
         return Err(Error::Api("sign-in challenge had no parameters".into()));

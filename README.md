@@ -34,7 +34,8 @@ game archive offline. It runs on Windows, Linux and macOS.
   refresh token on this computer, not the password.
 - Start a correspondence challenge or a live table, including Endless
   Endgame, Free setup and Dicey moves, and play it on a Howdah board.
-  Moves you commit are sent; the other side's moves arrive by polling.
+  Moves you commit are sent; the other side's moves arrive on a
+  websocket, and by a slow poll if that drops.
 
 ![A player's page on arimaa.com: rating, record and streak, the rating chart since the account joined, and its games by how they ended](docs/images/player-page.png)
 

@@ -105,7 +105,9 @@ impl AbstractPlay {
     }
 
     pub async fn logout(&self) -> Result<(), ApiError> {
-        self.client().logout().await;
+        let client = self.client();
+        client.set_table_pin(None);
+        client.logout().await;
         *self.name() = None;
         *self.user_id_mut() = None;
         Ok(())
@@ -120,6 +122,11 @@ impl AbstractPlay {
             let rows = client.my_rows().await.map_err(ap_error)?;
             if let Some(name) = rows.name {
                 *self.name() = Some(name);
+            }
+            // The table this login is sitting, watched so the server does
+            // not abandon it. A failed lookup leaves the previous pin.
+            if let Ok(table) = client.my_arena_table().await {
+                client.set_table_pin(table);
             }
             (rows.games.iter().map(game_view).collect(), rows.challenges.iter().map(challenge_view).collect())
         } else {
@@ -155,8 +162,15 @@ impl AbstractPlay {
 
     pub async fn challenge(&self, input: &AbstractPlayChallengeInput) -> Result<(), ApiError> {
         let draft = draft_from(input)?;
+        let arena = draft.preset.is_arena();
         let request = howdah_abstractplay::request(&draft).map_err(ap_error)?;
-        self.client().challenge(request.query(), request.body()).await.map_err(ap_error)?;
+        let client = self.client();
+        client.challenge(request.query(), request.body()).await.map_err(ap_error)?;
+        if arena {
+            if let Ok(table) = client.my_arena_table().await {
+                client.set_table_pin(table);
+            }
+        }
         Ok(())
     }
 
