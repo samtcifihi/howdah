@@ -443,13 +443,14 @@ async fn follow(
             }
             match client.playing(&id).await {
                 Ok(game) => {
-                    let mut session = lock(&target.session);
-                    if session.generation() != generation {
-                        return;
-                    }
-                    let applied = apply(&mut session, generation, &game);
-                    match applied {
-                        Ok(animation) => {
+                    // The session lock is not `Send`, so it ends before the ready ping.
+                    let applied = {
+                        let mut session = lock(&target.session);
+                        if session.generation() != generation {
+                            return;
+                        }
+                        let applied = apply(&mut session, generation, &game);
+                        if let Ok(animation) = &applied {
                             emit_moves(
                                 &target.events,
                                 &session,
@@ -457,7 +458,11 @@ async fn follow(
                                 animation.animation,
                                 None,
                             );
-                            drop(session);
+                        }
+                        applied
+                    };
+                    match applied {
+                        Ok(_) => {
                             target.controller.poke();
                             *lock(&snap) = snap_of(&game);
                             publish(&target, &view, &game);
@@ -465,14 +470,13 @@ async fn follow(
                             socket.set_live(game.live && !game.over);
                             // Both seats have to say the board is up before an
                             // arena clock starts. A spectator does not.
-                            if lock(&view).side.is_some() && game.live && !game.over && game.moves.is_empty()
-                            {
+                            let seated = lock(&view).side.is_some();
+                            if seated && game.live && !game.over && game.moves.is_empty() {
                                 let _ = client.arena_play_ready(&id).await;
                             }
                             again_in(&game, socket.connected())
                         }
                         Err(e) => {
-                            drop(session);
                             set_state(&target, &view, WatchState::Failed, Some(e.message));
                             return;
                         }
