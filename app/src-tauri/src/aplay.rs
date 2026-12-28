@@ -449,17 +449,19 @@ async fn follow(
                         if session.generation() != generation {
                             return;
                         }
-                        let applied = apply(&mut session, generation, &game);
-                        if let Ok(animation) = &applied {
-                            emit_moves(
-                                &target.events,
-                                &session,
-                                animation.earlier,
-                                animation.animation,
-                                None,
-                            );
+                        match apply(&mut session, generation, &game) {
+                            Ok(animation) => {
+                                emit_moves(
+                                    &target.events,
+                                    &session,
+                                    animation.earlier,
+                                    animation.animation,
+                                    None,
+                                );
+                                Ok(())
+                            }
+                            Err(e) => Err(e),
                         }
-                        applied
                     };
                     match applied {
                         Ok(_) => {
