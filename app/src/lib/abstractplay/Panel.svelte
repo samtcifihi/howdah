@@ -26,7 +26,7 @@
       string,
       { id: string; name: string; country: string; rating: number | null; rd: number | null }
     >();
-    for (const p of [...lobby.online, ...lobby.suggestions]) byId.set(p.id, p);
+    for (const p of [...lobby.suggestions, ...lobby.online]) byId.set(p.id, p);
     const q = query.trim().toLowerCase();
     return [...byId.values()]
       .filter((p) => !q || p.name.toLowerCase().includes(q))

@@ -145,8 +145,8 @@ impl AbstractPlay {
                     id: p.id.clone(),
                     name: p.name.clone(),
                     country: String::new(),
-                    rating: None,
-                    rd: None,
+                    rating: p.rating,
+                    rd: p.rd,
                 })
                 .collect(),
             mine,

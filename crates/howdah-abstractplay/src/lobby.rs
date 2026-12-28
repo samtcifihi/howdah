@@ -122,13 +122,19 @@ pub struct OnlinePlayer {
     pub rd: Option<i32>,
 }
 
-/// A player the opponent box can suggest.
+/// A player the opponent box can suggest, and anyone the Players list shows
+/// who is not online right now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DirectoryPlayer {
     pub id: String,
     pub name: String,
     /// Seen in the last week, or named on a current or recent Arimaa game.
     pub recent: bool,
+    /// The default-variants rating, when the daily file has one. Filled
+    /// whether or not this player is online.
+    pub rating: Option<i32>,
+    /// That rating's deviation, rounded.
+    pub rd: Option<i32>,
 }
 
 /// The public half of the homepage.
@@ -200,7 +206,7 @@ pub fn snapshot(
             });
         }
         if seen_week || in_games {
-            suggestions.push(DirectoryPlayer { id, name, recent: true });
+            suggestions.push(DirectoryPlayer { id, name, recent: true, rating: None, rd: None });
         }
     }
     online.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.id.cmp(&b.id)));

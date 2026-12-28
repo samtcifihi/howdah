@@ -112,10 +112,17 @@ impl Ratings {
 
     /// Fills ratings on the public lists. Online players are sorted by the
     /// default-variants rating, highest first; a player with none sorts
-    /// last, then by name. `by_name` (lower-case name to id) covers a
-    /// finished game whose seats have names but no ids.
+    /// last, then by name. Suggested players get that same rating, so a
+    /// page does not depend on them being online. `by_name` (lower-case
+    /// name to id) covers a finished game whose seats have names but no ids.
     pub fn decorate(&self, snap: &mut LobbySnapshot, by_name: &HashMap<String, String>) {
         for player in &mut snap.online {
+            if let Some(glicko) = self.get(&player.id, &[]) {
+                player.rating = Some(glicko.low);
+                player.rd = Some(glicko.rd);
+            }
+        }
+        for player in &mut snap.suggestions {
             if let Some(glicko) = self.get(&player.id, &[]) {
                 player.rating = Some(glicko.low);
                 player.rd = Some(glicko.rd);
@@ -272,6 +279,8 @@ mod tests {
         assert_eq!(snap.online[0].name, "Ada");
         assert_eq!((snap.online[0].rating, snap.online[0].rd), (Some(1540), Some(30)));
         assert_eq!(snap.online[1].name, "Bea");
+        let ada = snap.suggestions.iter().find(|p| p.id == "u1").unwrap();
+        assert_eq!((ada.rating, ada.rd), (Some(1540), Some(30)));
         // Free + dicey is the standard-setup dicey pool, not the default one.
         assert_eq!(snap.current[0].gold.rating.as_deref(), Some("1650 (25)"));
         // The finished row has no ids; the name still finds the player.

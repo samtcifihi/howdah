@@ -65,10 +65,12 @@ Arimaa only. The code is `crates/howdah-abstractplay` (the HTTP client),
   that file. The number shown is the conservative Glicko,
   `rating − 2×RD`, rounded, with the rounded deviation in
   parentheses (`1432 (53)`). Online players are sorted by that number
-  for the default variants. A variant that is never rated is replaced
-  by the default of its group, so Free Setup with Dicey moves shows the
-  Standard Setup Dicey rating. The file is cached for twelve hours; if
-  it cannot be fetched the lists still load, sorted by name.
+  for the default variants. A player who is not online gets the same
+  number, on the Players list and on their page. A variant that is
+  never rated is replaced by the default of its group, so Free Setup
+  with Dicey moves shows the Standard Setup Dicey rating. The file is
+  cached for twelve hours; if it cannot be fetched the lists still
+  load, sorted by name.
 - A player's private note (2000 UTF-8 bytes, no HTML) can be read and
   edited from their page, from the Players list, and from a board by
   clicking their name (not your own). A game's private note is edited
