@@ -11,9 +11,7 @@
   let noteError = $state<string | null>(null);
   let noteBusy = $state(false);
   const noteBytes = $derived(new TextEncoder().encode(note).length);
-  const self = $derived(
-    abstractplay.user != null && name.trim().toLowerCase() === abstractplay.user.trim().toLowerCase(),
-  );
+  const self = $derived(abstractplay.isMe(subjectId, name));
 
   $effect(() => {
     const subject = subjectId;
@@ -59,7 +57,8 @@
 {:else if self}
   <p class="empty">Notes about yourself aren't kept.</p>
 {:else}
-  <textarea bind:value={note} rows="4" aria-label="Private note about {name}"></textarea>
+  <textarea disabled={noteBusy || noteLoaded == null} bind:value={note} rows="4" aria-label="Private note about {name}"
+  ></textarea>
   <p class="count" class:over={noteBytes > 2000}>{noteBytes}/2000 bytes</p>
   {#if noteError}<p class="error" role="alert">{noteError}</p>{/if}
   <button
@@ -78,8 +77,12 @@
     font-size: 15px;
   }
   textarea {
+    box-sizing: border-box;
     width: 100%;
     resize: vertical;
+  }
+  .hint {
+    margin: 8px 0 0;
   }
   .count {
     margin: 4px 0;

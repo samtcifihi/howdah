@@ -18,7 +18,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -27,7 +27,6 @@ use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::META_GAME;
-use crate::auth::{self, token_expiry};
 use crate::http::Client;
 
 /// API Gateway closes a socket that has been silent for this long.
@@ -198,7 +197,7 @@ pub(crate) struct Hub {
     pin: Mutex<Option<String>>,
     changed: Notify,
     connected: AtomicBool,
-    started: Mutex<bool>,
+    task: Mutex<Option<tokio::task::AbortHandle>>,
 }
 
 #[derive(Default)]
@@ -220,12 +219,16 @@ impl Hub {
             pin: Mutex::new(None),
             changed: Notify::new(),
             connected: AtomicBool::new(false),
-            started: Mutex::new(false),
+            task: Mutex::new(None),
         })
     }
 
-    pub(crate) fn poke(&self) {
-        self.changed.notify_one();
+    pub(crate) fn stop(&self) {
+        if let Some(task) = lock(&self.task).take() {
+            task.abort();
+        }
+        *lock(&self.pin) = None;
+        self.notify_all();
     }
 
     fn interest(&self) -> Interest {
@@ -355,14 +358,12 @@ impl Client {
     }
 
     fn ensure_hub(&self) {
-        let mut started = lock(&self.hub.started);
-        if *started {
+        let mut task = lock(&self.hub.task);
+        if task.is_some() || !self.signed_in() {
             return;
         }
-        *started = true;
-        drop(started);
         let client = self.clone();
-        tokio::spawn(async move { client.run_socket().await });
+        *task = Some(tokio::spawn(async move { client.run_socket().await }).abort_handle());
     }
 
     async fn run_socket(self) {
@@ -375,7 +376,7 @@ impl Client {
             if self.hub.interest().empty {
                 continue;
             }
-            let Some(token) = self.socket_token().await else {
+            let Ok(token) = self.id_token().await else {
                 // Not a connect attempt: the caps are for handshakes, and
                 // a signed-out client has nothing to present.
                 tokio::select! {
@@ -423,22 +424,6 @@ impl Client {
         }
     }
 
-    /// The id token, refreshed when it is close to expiry. `None` when
-    /// signed out, or when the refresh failed.
-    async fn socket_token(&self) -> Option<String> {
-        let current = self.token.lock().await.clone()?;
-        if token_usable(&current) {
-            return Some(current);
-        }
-        let refresh = self.refresh.lock().await.clone()?;
-        let tokens = auth::refresh(&self.http, &refresh, self.site.client_id()).await.ok()?;
-        *self.token.lock().await = Some(tokens.id_token.clone());
-        if tokens.refresh_token.is_some() {
-            *self.refresh.lock().await = tokens.refresh_token;
-        }
-        Some(tokens.id_token)
-    }
-
     async fn session(&self, token: &str) -> Result<(), ()> {
         let url = format!("{}?token={}", self.site.ws_url(), encode_component(token));
         let (mut socket, _) = connect_async(&url).await.map_err(|_| ())?;
@@ -468,7 +453,7 @@ impl Client {
                     sent = ids;
                 }
                 _ = self.hub.changed.notified() => {
-                    if self.token.lock().await.is_none() {
+                    if !self.signed_in() {
                         return Err(());
                     }
                     let ids = self.hub.interest().ids;
@@ -516,17 +501,6 @@ where
     S: futures_util::Sink<Message> + Unpin,
 {
     socket.send(Message::Text(text.into())).await.map_err(|_| ())
-}
-
-fn token_usable(token: &str) -> bool {
-    match token_expiry(token) {
-        Some(exp) => {
-            let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-            exp > now + 120
-        }
-        // No expiry we can read: try the token rather than dropping the socket.
-        None => true,
-    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {

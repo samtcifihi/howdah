@@ -1,66 +1,17 @@
 <script lang="ts">
-  // The abstractplay.com homepage: the user's games, open games, who's
-  // online, live games and games that just finished. The rest of each
-  // list is a panel (Players, Watch, Finished games).
   import Icon from '../Icon.svelte';
-  import type { ApChallengeView } from '../bindings/ApChallengeView';
-  import type { ApFinishedView } from '../bindings/ApFinishedView';
-  import type { ApGameView } from '../bindings/ApGameView';
-  import { abstractplay, ratingLabel } from './store.svelte';
+  import GameRow from './GameRow.svelte';
+  import TableRow from './TableRow.svelte';
+  import ChallengeRow from './ChallengeRow.svelte';
+  import { abstractplay as ap, ratingLabel } from './store.svelte';
 
-  const LIVE_SHOWN = 6;
-  const RECENT_SHOWN = 5;
-  const ONLINE_SHOWN = 24;
-
-  const lobby = $derived(abstractplay.lobby);
-  const busy = $derived(abstractplay.busy);
-  const signedIn = $derived(abstractplay.user != null);
-
-  function meta(parts: (string | null | false | undefined)[]): string {
-    return parts.filter((p): p is string => !!p).join(' · ');
-  }
-
-  function gameMeta(g: ApGameView): string {
-    const turn = g.goldToMove == null ? null : g.goldToMove ? 'Gold to move' : 'Silver to move';
-    const clocks = [g.goldClock, g.silverClock].filter(Boolean).join(' / ');
-    return meta([g.live ? 'Live' : 'Correspondence', g.variants, turn, g.moves ? `${g.moves} moves` : null, clocks]);
-  }
-
-  function challengeMeta(c: ApChallengeView): string {
-    return meta([
-      c.clock,
-      c.variants,
-      c.seating,
-      c.rated ? 'Rated' : 'Unrated',
-      c.hard ? 'Hard time' : null,
-      c.noExplore ? 'No exploration' : null,
-      c.teaching ? 'Teaching' : null,
-      c.standing ? (c.duration === 0 ? 'Open' : `Open ×${c.duration}`) : c.opponent ? `For ${c.opponent}` : 'Closed',
-    ]);
-  }
-
-  function finishedMeta(g: ApFinishedView): string {
-    return meta([
-      g.result,
-      g.variants,
-      g.moves ? `${g.moves} moves` : null,
-      g.end && g.end !== g.result ? g.end : null,
-    ]);
-  }
-
-  function canAnswer(c: ApChallengeView): boolean {
-    return signedIn && (c.standing || c.opponent?.toLowerCase() === abstractplay.user?.toLowerCase());
-  }
+  const lobby = $derived(ap.lobby);
+  const openCount = $derived(ap.openChallenges.length + ap.openTables.length);
+  const table = $derived(ap.myTable && !ap.yours.games.some((g) => g.id === ap.myTable?.id) ? ap.myTable : null);
+  const onlineShown = 24;
+  const liveShown = 6;
+  const liveCount = $derived(ap.liveGames.length + ap.liveTables.length);
 </script>
-
-{#snippet person(id: string, name: string, rating: string | null)}
-  {#if id}
-    <button class="link name" onclick={() => abstractplay.showProfile({ id, name })}>{name}</button>
-  {:else}
-    <span class="name">{name}</span>
-  {/if}
-  {#if rating}<span class="rating">{rating}</span>{/if}
-{/snippet}
 
 <div class="columns">
   <div class="column">
@@ -68,93 +19,43 @@
       <div class="card-head">
         <h2 id="ap-mine-title">Your games</h2>
         <span class="spacer"></span>
-        <button class="primary icon" onclick={() => (abstractplay.newGame = true)} disabled={!signedIn || busy}>
-          <Icon name="plus" size={16} /> New game
-        </button>
+        <button class="primary icon" onclick={() => ap.invite()} disabled={!ap.user || ap.busy}
+          ><Icon name="plus" size={16} /> New game</button
+        >
       </div>
-      {#if !signedIn}
-        <p class="empty">Log in to see your games and to start one.</p>
-      {:else if abstractplay.yours.games.length === 0 && abstractplay.yours.challenges.length === 0}
-        <p class="empty">No games in progress. Create a challenge, or accept one of the open games below.</p>
+      {#if !ap.user}<p class="empty">Log in to see your games and to start one.</p>
+      {:else if !lobby}<p class="empty">…</p>
+      {:else if !ap.yours.games.length && !ap.yours.challenges.length && !table}
+        <p class="empty">No games in progress. Create a challenge or accept an open game below.</p>
       {:else}
-        <ul class="list" aria-label="Your games">
-          {#each abstractplay.yours.games as g (g.id)}
-            {@const mine = g.gold.toLowerCase() === abstractplay.user?.toLowerCase() ? 'gold' : 'silver'}
-            {@const turn = g.goldToMove != null && (g.goldToMove ? 'gold' : 'silver') === mine}
-            <li class:highlight={turn}>
-              <span class="row-text">
-                <span class="row-line">
-                  {#if turn}<span class="badge">Your move</span>{/if}
-                  {@render person(g.goldId, g.gold, g.goldRating)}
-                  <span class="vs">vs</span>
-                  {@render person(g.silverId, g.silver, g.silverRating)}
-                </span>
-                <span class="meta">{gameMeta(g)}</span>
-              </span>
-              <button class="primary" onclick={() => abstractplay.playGame(g.id)} disabled={busy}>Play</button>
-              <button class="subtle" onclick={() => abstractplay.openGame(g.id, false)} disabled={busy}>Review</button>
-            </li>
-          {/each}
-          {#each abstractplay.yours.challenges as c (c.id)}
-            <li>
-              <span class="row-text">
-                <span class="row-line">Your challenge{c.opponent ? ` for ${c.opponent}` : ', open'}</span>
-                <span class="meta">{challengeMeta(c)}</span>
-                {#if c.notes}<span class="note">“{c.notes}”</span>{/if}
-              </span>
-            </li>
-          {/each}
+        <ul class="list" aria-label="Your games and invitations">
+          {#if table}<TableRow {table} />{/if}
+          {#each ap.yours.games.filter((g) => g.live) as game (game.id)}<GameRow {game} mine />{/each}
+          {#each ap.incoming as c (c.id)}<ChallengeRow challenge={c} incoming />{/each}
+          {#each ap.yours.games.filter((g) => !g.live) as game (game.id)}<GameRow {game} mine />{/each}
+          {#each ap.outgoing as c (c.id)}<ChallengeRow challenge={c} outgoing />{/each}
         </ul>
+        {#if ap.yours.games.length}<p class="hint">
+            Play sends your committed moves. Review opens a copy of the record.
+          </p>{/if}
       {/if}
-      <p class="hint more">
-        Play sits you at the game and sends the moves you commit. Review opens the record and sends nothing.
-      </p>
     </section>
-
     <section class="card" aria-labelledby="ap-open-title">
       <div class="card-head">
         <h2 id="ap-open-title">
-          Open games {#if lobby}<span class="count">{abstractplay.openChallenges.length + lobby.tables.length}</span
-            >{/if}
+          Open games {#if lobby}<span class="count">{openCount}</span>{/if}
         </h2>
       </div>
-      {#if !lobby}
-        <p class="empty">…</p>
-      {:else if abstractplay.openChallenges.length === 0 && lobby.tables.length === 0}
-        <p class="empty">No open games.</p>
+      {#if !lobby}<p class="empty">…</p>
+      {:else if !openCount}<p class="empty">Nobody is waiting for an opponent.</p>
       {:else}
-        <ul class="list" aria-label="Open games">
-          {#each lobby.tables as t (t.id)}
-            <li>
-              <span class="row-text">
-                <span class="row-line"><span class="badge">Live</span> {t.players.join(' vs ') || 'Open table'}</span>
-                <span class="meta">{meta([t.timeControl, t.status])}</span>
-              </span>
-            </li>
-          {/each}
-          {#each abstractplay.openChallenges as c (c.id)}
-            <li>
-              <span class="row-text">
-                <span class="row-line">
-                  {@render person(c.challengerId, c.challenger, null)}
-                  {#if c.opponent}<span class="vs">for</span> {c.opponent}{/if}
-                </span>
-                <span class="meta">{challengeMeta(c)}</span>
-                {#if c.notes}<span class="note">“{c.notes}”</span>{/if}
-              </span>
-              {#if canAnswer(c)}
-                <button class="primary" disabled={busy} onclick={() => abstractplay.respond(c, true)}>Accept</button>
-                {#if !c.standing}
-                  <button class="subtle" disabled={busy} onclick={() => abstractplay.respond(c, false)}>Decline</button>
-                {/if}
-              {/if}
-            </li>
-          {/each}
+        <ul class="list scroll" aria-label="Open games">
+          {#each ap.openTables as t (t.id)}<TableRow table={t} />{/each}
+          {#each ap.openChallenges as challenge (challenge.id)}<ChallengeRow {challenge} />{/each}
         </ul>
       {/if}
     </section>
   </div>
-
   <div class="column">
     <section class="card" aria-labelledby="ap-online-title">
       <div class="card-head">
@@ -162,113 +63,73 @@
           Online {#if lobby}<span class="count">{lobby.online.length}</span>{/if}
         </h2>
         <span class="spacer"></span>
-        <button class="icon" onclick={() => (abstractplay.discord = true)}
-          ><Icon name="chat" size={16} /> Chat room</button
-        >
-        <button class="icon" onclick={() => abstractplay.show('players')}
-          ><Icon name="users" size={16} /> Players</button
-        >
+        <button class="icon" onclick={() => (ap.discord = true)}><Icon name="chat" size={16} /> Chat room</button>
+        <button class="icon" onclick={() => ap.show('players')}><Icon name="users" size={16} /> Players</button>
       </div>
-      {#if !lobby}
-        <p class="empty">…</p>
-      {:else if lobby.online.length === 0}
-        <p class="empty">Nobody playing Arimaa has been seen in the last ten minutes.</p>
+      {#if !lobby}<p class="empty">…</p>
+      {:else if !lobby.online.length}<p class="empty">No Arimaa players seen in the last ten minutes.</p>
       {:else}
-        <ul class="chips" aria-label="Online players">
-          {#each lobby.online.slice(0, ONLINE_SHOWN) as p (p.id)}
-            {@const label = ratingLabel(p.rating, p.rd)}
-            <li>
-              <button class="chip" onclick={() => abstractplay.showProfile(p)}
-                >{p.name}{label ? ` ${label}` : ''}</button
+        <ul class="chips" aria-label="Players online">
+          {#each lobby.online.slice(0, onlineShown) as p (p.id)}
+            {@const me = ap.isMe(p.id, p.name)}
+            {@const invite = !!ap.user && !me}
+            <li class="chip" class:me class:invite>
+              <button onclick={() => ap.showProfile(p)} title="{p.name}'s page"
+                >{p.name}{#if p.rating != null}<span class="rating">{ratingLabel(p.rating, p.rd)}</span>{/if}</button
               >
+              {#if invite}<button
+                  class="plus"
+                  aria-label="Invite {p.name}"
+                  title="Invite {p.name}"
+                  disabled={ap.busy}
+                  onclick={() => ap.invite(p)}><Icon name="plus" size={12} /></button
+                >{/if}
             </li>
           {/each}
-          {#if lobby.online.length > ONLINE_SHOWN}
-            <li>
-              <button class="more-chip" onclick={() => abstractplay.show('players')}
-                >+{lobby.online.length - ONLINE_SHOWN}</button
-              >
-            </li>
-          {/if}
+          {#if lobby.online.length > onlineShown}<li class="chip">
+              <button onclick={() => ap.show('players')}>+{lobby.online.length - onlineShown}</button>
+            </li>{/if}
         </ul>
       {/if}
-      {#if lobby && !lobby.ratingsKnown}
-        <p class="hint more">
-          Ratings from Abstract Play's daily statistics didn't load, so these names are sorted alphabetically.
-        </p>
-      {:else if lobby?.ratingsKnown}
-        <p class="hint more">Sorted by the default-variants rating Abstract Play shows, from the daily statistics.</p>
-      {/if}
+      {#if lobby && !lobby.ratingsKnown}<p class="hint">Daily ratings unavailable. Players are listed by name.</p>{/if}
     </section>
-
     <section class="card" aria-labelledby="ap-live-title">
       <div class="card-head">
         <h2 id="ap-live-title">
-          Live now {#if lobby}<span class="count">{abstractplay.liveGames.length + lobby.tables.length}</span>{/if}
+          Live now {#if lobby}<span class="count">{liveCount}</span>{/if}
         </h2>
         <span class="spacer"></span>
-        <button class="icon" onclick={() => abstractplay.show('watch')}
+        <button class="icon" onclick={() => ap.show('watch')}
           ><Icon name="eye" size={16} /> Live and postal games</button
         >
       </div>
-      {#if !lobby}
-        <p class="empty">…</p>
-      {:else if abstractplay.liveGames.length === 0 && lobby.tables.length === 0}
-        <p class="empty">No live games.</p>
+      {#if !lobby}<p class="empty">…</p>
+      {:else if !liveCount}<p class="empty">No live games are being played.</p>
       {:else}
         <ul class="list" aria-label="Live games">
-          {#each lobby.tables.slice(0, LIVE_SHOWN) as t (t.id)}
-            <li>
-              <span class="row-text">
-                <span class="row-line">{t.players.join(' vs ') || 'Open table'}</span>
-                <span class="meta">{meta([t.timeControl, t.status])}</span>
-              </span>
-            </li>
-          {/each}
-          {#each abstractplay.liveGames.slice(0, LIVE_SHOWN) as g (g.id)}
-            <li>
-              <span class="row-text">
-                <span class="row-line">
-                  {@render person(g.goldId, g.gold, g.goldRating)}
-                  <span class="vs">vs</span>
-                  {@render person(g.silverId, g.silver, g.silverRating)}
-                </span>
-                <span class="meta">{gameMeta(g)}</span>
-              </span>
-              <button onclick={() => abstractplay.openGame(g.id, false)} disabled={busy}>Watch</button>
-            </li>
-          {/each}
+          {#each ap.liveTables.slice(0, liveShown) as t (t.id)}<TableRow table={t} watchOnly />{/each}
+          {#each ap.liveGames.slice(0, Math.max(0, liveShown - ap.liveTables.length)) as game (game.id)}<GameRow
+              {game}
+            />{/each}
         </ul>
+        {#if liveCount > liveShown}<button class="subtle" onclick={() => ap.show('watch')}
+            >All {liveCount} live games</button
+          >{/if}
       {/if}
     </section>
-
     <section class="card" aria-labelledby="ap-recent-title">
       <div class="card-head">
         <h2 id="ap-recent-title">Recently finished</h2>
         <span class="spacer"></span>
-        <button class="icon" onclick={() => abstractplay.show('finished')}
+        <button class="icon" onclick={() => ap.show('finished')}
           ><Icon name="record" size={16} /> More, and a player's games</button
         >
       </div>
-      {#if !lobby}
-        <p class="empty">…</p>
-      {:else if lobby.recent.length === 0}
-        <p class="empty">No finished Arimaa games in the last three weeks.</p>
+      {#if !lobby}<p class="empty">…</p>
+      {:else if !lobby.recent.length}<p class="empty">No finished Arimaa games in the last three weeks.</p>
       {:else}
         <ul class="list" aria-label="Recently finished games">
-          {#each lobby.recent.slice(0, RECENT_SHOWN) as g (g.id)}
-            <li>
-              <span class="row-text">
-                <span class="row-line">
-                  {@render person(g.goldId, g.gold, g.goldRating)}
-                  <span class="vs">vs</span>
-                  {@render person(g.silverId, g.silver, g.silverRating)}
-                </span>
-                <span class="meta">{finishedMeta(g)}</span>
-              </span>
-              <button onclick={() => abstractplay.openGame(g.id, true)} disabled={busy}>Open</button>
-            </li>
-          {/each}
+          {#each lobby.recent.slice(0, 5) as game (game.id)}<GameRow {game} />{/each}
         </ul>
       {/if}
     </section>
@@ -278,7 +139,7 @@
 <style>
   .columns {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
     gap: 16px;
     align-items: start;
   }
@@ -288,45 +149,45 @@
     gap: 16px;
     min-width: 0;
   }
-  .more {
+  .hint {
     margin-top: 8px;
   }
-  .note {
-    font-size: 13px;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  .vs {
-    color: var(--muted);
-  }
-  .rating {
-    color: var(--muted);
-    font-size: 12px;
-    margin-left: 4px;
-  }
   .chips {
-    list-style: none;
-    margin: 0;
-    padding: 0;
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
-  }
-  .chip,
-  .more-chip {
-    font-size: 13px;
-    padding: 2px 8px;
-    border-radius: 12px;
-  }
-  button.link {
+    list-style: none;
     padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    cursor: pointer;
+    margin: 0;
   }
-  button.link:hover {
-    text-decoration: underline;
+  .chip {
+    display: inline-flex;
+    border: 1px solid color-mix(in srgb, var(--border), var(--text) 20%);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .chip.me {
+    border-style: dashed;
+  }
+  .chip.me button {
+    font-weight: 600;
+  }
+  .chip.invite {
+    border-color: var(--accent);
+  }
+  .chip button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: none;
+    border: 0;
+    border-radius: 0;
+    padding: 2px 8px;
+    font-size: 12px;
+  }
+  .chip button.plus {
+    padding: 2px 6px;
+    border-left: 1px solid var(--accent);
+    color: var(--accent);
   }
 </style>

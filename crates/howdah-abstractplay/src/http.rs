@@ -2,13 +2,14 @@
 //! send the Cognito id token as a bearer token, which is what API
 //! Gateway's Cognito authorizer checks.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
 
-use crate::auth::{self, Tokens};
+use crate::auth::{self, Tokens, token_expiry};
 use crate::error::Error;
 use crate::lobby::{self, LobbySnapshot};
 use crate::ratings::{self, Ratings};
@@ -72,13 +73,17 @@ pub struct Client {
     pub(crate) site: Site,
     open_url: String,
     auth_url: String,
-    pub(crate) token: Arc<Mutex<Option<String>>>,
-    /// Kept in memory so the socket can renew an id token. It is written
-    /// to disk only when the user asks to be remembered, which the app
-    /// decides.
-    pub(crate) refresh: Arc<Mutex<Option<String>>>,
+    // Refresh and logout serialize with one another across all clones.
+    credentials: Arc<Mutex<Option<Credentials>>>,
+    active: Arc<std::sync::atomic::AtomicBool>,
     ratings: Arc<Mutex<RatingCache>>,
     pub(crate) hub: Arc<crate::socket::Hub>,
+}
+
+struct Credentials {
+    subject: String,
+    id: String,
+    refresh: Option<String>,
 }
 
 struct RatingCache {
@@ -87,7 +92,7 @@ struct RatingCache {
 }
 
 /// The result of signing in, minus the id token (that stays in the client).
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct LoggedIn {
     /// A name to show. The dashboard's own name when it has one, otherwise
     /// the Cognito login name.
@@ -117,6 +122,8 @@ impl Client {
     pub fn on(site: Site) -> Result<Client, Error> {
         let http = reqwest::Client::builder()
             .user_agent("Howdah")
+            .https_only(true)
+            .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(10))
             .timeout(TIMEOUT)
             .build()
@@ -127,8 +134,8 @@ impl Client {
             site,
             open_url: format!("{root}query"),
             auth_url: format!("{root}authQuery"),
-            token: Arc::new(Mutex::new(None)),
-            refresh: Arc::new(Mutex::new(None)),
+            credentials: Arc::new(Mutex::new(None)),
+            active: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             ratings: Arc::new(Mutex::new(RatingCache { book: Ratings::default(), until: None })),
             hub: crate::socket::Hub::new(),
         })
@@ -139,7 +146,11 @@ impl Client {
     }
 
     pub fn signed_in(&self) -> bool {
-        self.token.try_lock().ok().and_then(|guard| guard.clone()).is_some()
+        self.active.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    pub fn same_session(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.credentials, &other.credentials)
     }
 
     /// The public lists for the homepage. A ratings failure leaves the
@@ -161,6 +172,26 @@ impl Client {
         Ok(snap)
     }
 
+    /// Only accept offers from the current lists. This also checks the
+    /// variant and rating in native code, before sending a response.
+    pub async fn can_accept(&self, id: &str, standing: bool) -> Result<(), Error> {
+        let body = if standing {
+            self.open("standing_challenges", json!({"metaGame":META_GAME})).await?
+        } else {
+            self.auth("me_dashboard", json!({})).await?
+        };
+        let list = if standing { &body } else { &body["challengesReceived"] };
+        let offers = lobby::parse_challenges(list.as_array().map(Vec::as_slice).unwrap_or_default());
+        let offer = offers
+            .iter()
+            .find(|c| c.id == id)
+            .ok_or_else(|| Error::Data("That challenge is no longer available.".into()))?;
+        if offer.rated && offer.variants.iter().any(|v| v == "free") {
+            return Err(Error::Data("Free setup cannot be rated.".into()));
+        }
+        Ok(())
+    }
+
     /// The record of one game. `completed` selects the finished copy; a
     /// game still in progress is `false`.
     pub async fn record(&self, id: &str, completed: bool) -> Result<String, Error> {
@@ -175,7 +206,7 @@ impl Client {
     /// has ended. The authenticated document is preferred, because comments
     /// and the private note ride on it.
     pub async fn playing(&self, id: &str) -> Result<crate::play::Playing, Error> {
-        let (body, book) = tokio::join!(self.load_raw(id), async { self.ratings_book().await });
+        let (body, book) = tokio::join!(self.load_raw(id), self.ratings_book());
         crate::play::playing_of(&body?, &book)
     }
 
@@ -224,10 +255,37 @@ impl Client {
         self.finish(tokens).await
     }
 
-    pub async fn logout(&self) {
-        *self.token.lock().await = None;
-        *self.refresh.lock().await = None;
-        self.hub.poke();
+    pub async fn logout(&self) -> Option<String> {
+        self.active.store(false, std::sync::atomic::Ordering::Release);
+        self.hub.stop();
+        self.credentials.lock().await.take().and_then(|c| c.refresh)
+    }
+
+    pub async fn revoke(&self, refresh: &str) -> Result<(), Error> {
+        auth::revoke(&self.http, refresh, self.site.client_id()).await
+    }
+
+    /// Reads and socket handshakes both need a current token, even if
+    /// the only thing open is the lobby. Only one renewal can run.
+    pub(crate) async fn id_token(&self) -> Result<String, Error> {
+        let signed_out = || Error::Api("not signed in to Abstract Play".into());
+        let mut guard = self.credentials.lock().await;
+        let c = guard.as_mut().filter(|_| self.signed_in()).ok_or_else(signed_out)?;
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+        if token_expiry(&c.id).is_none_or(|exp| exp <= now + 120) {
+            let refresh = c.refresh.as_deref().ok_or_else(|| Error::Api("Please log in again.".into()))?;
+            let next = auth::refresh(&self.http, refresh, self.site.client_id()).await?;
+            next.check_pool(self.site.pool_id())?;
+            if next.user_id.as_deref() != Some(c.subject.as_str()) {
+                return Err(Error::Api("The Abstract Play account changed. Please log in again.".into()));
+            }
+            if !self.signed_in() {
+                return Err(signed_out());
+            }
+            c.id = next.id_token;
+            c.refresh = next.refresh_token;
+        }
+        Ok(c.id.clone())
     }
 
     /// `me_dashboard`: the signed-in player's games and challenges.
@@ -235,18 +293,52 @@ impl Client {
     /// new field doesn't blank the homepage.
     pub async fn my_rows(&self) -> Result<MyRows, Error> {
         let body = self.auth("me_dashboard", json!({})).await?;
-        let name = find_name(&body);
-        let mut games = match body.get("activeGames") {
-            Some(Value::Array(list)) => rows_current(list),
-            _ => Vec::new(),
+        let mut rows = dashboard(&body);
+        self.ratings_book().await.fill_current(&mut rows.games);
+        Ok(rows)
+    }
+
+    /// The Arimaa archive, requested on demand rather than on every lobby poll.
+    pub async fn archive(&self) -> Result<Vec<crate::FinishedGame>, Error> {
+        let (body, book) = tokio::join!(
+            self.open("games", json!({"metaGame":META_GAME,"type":"completed"})),
+            self.ratings_book()
+        );
+        let mut games = lobby::parse_recent(&body?)?;
+        book.fill_finished(&mut games, &HashMap::new());
+        Ok(games)
+    }
+
+    pub async fn table_ready(&self, id: &str, me: &str) -> Result<bool, Error> {
+        let table = self.auth("get_arena_table", json!({"tableId":id})).await?;
+        table["seats"]
+            .as_array()
+            .and_then(|list| list.iter().find(|p| p["userId"] == me))
+            .and_then(|p| p["ready"].as_bool())
+            .ok_or_else(|| Error::Data("Missing arena seat".into()))
+    }
+
+    /// Only the table and challenge actions offered by the lobby.
+    pub async fn lobby_action(&self, action: &str, id: &str, standing: bool) -> Result<(), Error> {
+        let table = json!({"tableId":id});
+        let (query, pars) = match action {
+            "join" => ("join_arena_table", table),
+            "leave" => ("leave_arena_table", table),
+            "cancel" => ("cancel_arena_table", table),
+            "ready" | "unready" => ("set_arena_ready", json!({"tableId":id,"ready":action=="ready"})),
+            "withdraw" => {
+                ("challenge_revoke", json!({"id":id,"metaGame":META_GAME,"standing":standing,"comment":""}))
+            }
+            _ => return Err(Error::Data("Unknown lobby action".into())),
         };
-        let challenges = match body.get("challenges") {
-            Some(Value::Array(list)) => rows_challenges(list),
-            _ => Vec::new(),
-        };
-        let book = self.ratings_book().await;
-        book.fill_current(&mut games);
-        Ok(MyRows { name, games, challenges })
+        self.auth(query, pars).await?;
+        if action == "join" {
+            self.set_table_pin(Some(id.to_string()));
+        }
+        if matches!(action, "leave" | "cancel") {
+            self.set_table_pin(None);
+        }
+        Ok(())
     }
 
     /// Sends a challenge or creates an arena table. `query` is
@@ -257,6 +349,9 @@ impl Client {
 
     /// Accepts or declines a correspondence challenge (`challenge_response`).
     pub async fn respond_challenge(&self, id: &str, standing: bool, accept: bool) -> Result<(), Error> {
+        if accept {
+            self.can_accept(id, standing).await?;
+        }
         self.auth(
             "challenge_response",
             json!({
@@ -455,15 +550,23 @@ impl Client {
     }
 
     async fn finish(&self, tokens: Tokens) -> Result<LoggedIn, Error> {
-        *self.token.lock().await = Some(tokens.id_token);
-        *self.refresh.lock().await = tokens.refresh_token.clone();
-        let name = self.me_name().await.unwrap_or(tokens.username);
+        tokens.check_pool(self.site.pool_id())?;
+        // Let AP validate the token and confirm the account before a board
+        // can use it or the app can remember it.
+        let profile =
+            self.post(&self.auth_url, "me_profile", json!({}), Some(tokens.id_token.clone())).await?;
+        let subject = profile["id"]
+            .as_str()
+            .filter(|id| !id.is_empty() && Some(*id) == tokens.user_id.as_deref())
+            .ok_or_else(|| Error::Api("Abstract Play could not confirm this account.".into()))?;
+        let name = find_name(&profile).unwrap_or(tokens.username);
+        *self.credentials.lock().await = Some(Credentials {
+            subject: subject.into(),
+            id: tokens.id_token,
+            refresh: tokens.refresh_token.clone(),
+        });
+        self.active.store(true, std::sync::atomic::Ordering::Release);
         Ok(LoggedIn { name, user_id: tokens.user_id, refresh_token: tokens.refresh_token })
-    }
-
-    async fn me_name(&self) -> Option<String> {
-        let body = self.auth("me_profile", json!({})).await.ok()?;
-        find_name(&body)
     }
 
     async fn open(&self, query: &str, pars: Value) -> Result<Value, Error> {
@@ -471,12 +574,7 @@ impl Client {
     }
 
     async fn auth(&self, query: &str, pars: Value) -> Result<Value, Error> {
-        let token = self
-            .token
-            .lock()
-            .await
-            .clone()
-            .ok_or_else(|| Error::Api("not signed in to Abstract Play".into()))?;
+        let token = self.id_token().await?;
         self.post(&self.auth_url.clone(), query, pars, Some(token)).await
     }
 
@@ -488,7 +586,7 @@ impl Client {
         bearer: Option<String>,
     ) -> Result<Value, Error> {
         let mut request = self.http.post(url).json(&json!({ "query": query, "pars": pars }));
-        if let Some(token) = bearer {
+        if let Some(token) = bearer.as_deref() {
             request = request.bearer_auth(token);
         }
         let response = request.send().await.map_err(|e| Error::Network(e.to_string()))?;
@@ -496,12 +594,18 @@ impl Client {
         let text = response.text().await.map_err(|e| Error::Network(e.to_string()))?;
         let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
         if !status.is_success() || lone_message_error(&value) {
-            let message = value.get("message").and_then(Value::as_str).unwrap_or(if text.is_empty() {
-                status.as_str()
-            } else {
-                text.as_str()
-            });
-            return Err(Error::Api(message.to_string()));
+            // Never forward an arbitrary HTML/proxy response or an echoed JWT.
+            let message = value
+                .get("message")
+                .and_then(Value::as_str)
+                .filter(|s| {
+                    s.len() <= 512
+                        && bearer.as_deref().is_none_or(|token| !s.contains(token))
+                        && !s.contains("eyJ")
+                        && !s.to_lowercase().contains("bearer ")
+                })
+                .unwrap_or("Abstract Play could not complete the request.");
+            return Err(Error::Api(message.to_owned()));
         }
         Ok(value)
     }
@@ -515,30 +619,26 @@ pub struct MyRows {
     pub challenges: Vec<crate::lobby::Challenge>,
 }
 
-fn rows_current(list: &[Value]) -> Vec<crate::lobby::CurrentGame> {
-    lobby::snapshot(
-        &json!([]),
-        &Value::Array(list.to_vec()),
-        &json!({ "items": [] }),
-        &json!({ "tables": [] }),
-        &json!([]),
-        0,
-    )
-    .map(|snapshot| snapshot.current)
-    .unwrap_or_default()
-}
-
-fn rows_challenges(list: &[Value]) -> Vec<crate::lobby::Challenge> {
-    lobby::snapshot(
-        &Value::Array(list.to_vec()),
-        &json!([]),
-        &json!({ "items": [] }),
-        &json!({ "tables": [] }),
-        &json!([]),
-        0,
-    )
-    .map(|snapshot| snapshot.challenges)
-    .unwrap_or_default()
+fn dashboard(body: &Value) -> MyRows {
+    let games = body
+        .get("games")
+        .or_else(|| body.get("activeGames"))
+        .and_then(Value::as_array)
+        .map(|list| lobby::parse_current(list))
+        .unwrap_or_default();
+    let mut challenges = Vec::new();
+    for key in ["challengesReceived", "challengesIssued", "standingChallenges", "challenges"] {
+        if let Some(list) = body.get(key).and_then(Value::as_array) {
+            let mut parsed = lobby::parse_challenges(list);
+            if key == "challengesReceived" || key == "challengesIssued" {
+                for c in &mut parsed {
+                    c.standing = false;
+                }
+            }
+            challenges.extend(parsed);
+        }
+    }
+    MyRows { name: find_name(body), games, challenges }
 }
 
 fn game_body(body: Value) -> Option<Value> {
@@ -590,6 +690,45 @@ fn find_name(value: &Value) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dashboard_distinguishes_direct_and_standing_offers_and_zero_based_turns() {
+        let seats = json!([{"id":"a","name":"Ada"},{"id":"b","name":"Bob"}]);
+        let rows = dashboard(&json!({
+            "games":[
+                {"id":"g","players":seats,"toMove":"0"},
+                {"id":"s","players":seats,"toMove":1,"playMode":"arena"},
+                {"id":"end","players":seats,"toMove":""},
+                {"id":"other","players":seats,"metaGame":"chess"}
+            ],
+            "challengesReceived":[{"id":"r","challenger":seats[0],"challengees":[seats[1]],"players":[seats[0]]}],
+            "challengesIssued":[{"id":"i","challenger":seats[1],"challengees":[seats[0]]}],
+            "standingChallenges":[{"id":"o","challenger":seats[1]}]
+        }));
+        assert_eq!(rows.games.len(), 2);
+        assert_eq!(rows.games[0].gold_to_move, Some(true));
+        assert_eq!(rows.games[1].gold_to_move, Some(false));
+        assert!(rows.games[1].live);
+        assert_eq!(rows.challenges.len(), 3);
+        assert_eq!(rows.challenges[0].opponent_id.as_deref(), Some("b"));
+        assert!(!rows.challenges[0].standing && !rows.challenges[1].standing);
+        assert!(rows.challenges[2].standing);
+    }
+
+    #[tokio::test]
+    async fn logout_invalidates_every_clone() {
+        let client = Client::new().unwrap();
+        let board = client.clone();
+        *client.credentials.lock().await =
+            Some(Credentials { subject: "Ada".into(), id: "test".into(), refresh: Some("saved".into()) });
+        client.active.store(true, std::sync::atomic::Ordering::Release);
+        assert!(board.signed_in());
+        assert_eq!(client.logout().await.as_deref(), Some("saved"));
+        assert!(!board.signed_in());
+        assert!(board.id_token().await.is_err());
+        assert!(board.credentials.lock().await.is_none());
+        assert!(!board.same_session(&Client::on(Site::Dev).unwrap()));
+    }
 
     #[test]
     fn a_success_message_is_not_read_as_an_error() {

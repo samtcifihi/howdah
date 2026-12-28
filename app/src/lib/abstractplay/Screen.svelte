@@ -4,14 +4,18 @@
   import Icon from '../Icon.svelte';
   import LoginForm from './LoginForm.svelte';
   import Overview from './Overview.svelte';
+  import { untrack, type Snippet } from 'svelte';
+  let { title, onClose, children }: { title?: string; onClose?: () => void; children?: Snippet } = $props();
   import { abstractplay } from './store.svelte';
 
-  $effect(() => abstractplay.autoRefresh());
+  $effect(() => {
+    if (abstractplay.user !== undefined) return untrack(() => abstractplay.autoRefresh());
+  });
 </script>
 
 <div class="screen">
   <header>
-    <h1>abstractplay.com</h1>
+    <h1>abstractplay.com{title ? ` · ${title}` : ''}</h1>
     {#if abstractplay.dev}<span class="dev">Dev server</span>{/if}
     <span class="spacer"></span>
     {#if abstractplay.user}
@@ -23,7 +27,9 @@
         title="Refresh the lists"
         aria-label="Refresh"><Icon name="refresh" size={16} /></button
       >
-      <button class="subtle" onclick={() => abstractplay.logout()} disabled={abstractplay.busy}>Log out</button>
+      {#if !onClose}<button class="subtle" onclick={() => abstractplay.logout()} disabled={abstractplay.busy}
+          >Log out</button
+        >{/if}
     {:else if abstractplay.user === null}
       <button
         class="icon"
@@ -33,12 +39,13 @@
         aria-label="Refresh"><Icon name="refresh" size={16} /></button
       >
     {/if}
+    {#if onClose}<button onclick={onClose} title="Close this panel">Close</button>{/if}
   </header>
 
   {#if abstractplay.user === undefined}
     <p class="empty">…</p>
   {:else}
-    {#if abstractplay.user && abstractplay.error && !abstractplay.newGame}
+    {#if (abstractplay.user || onClose || !abstractplay.canRemember) && abstractplay.error && !abstractplay.newGame}
       <div class="banner" role="alert">
         <span>{abstractplay.error}</span>
         <span class="spacer"></span>
@@ -47,20 +54,38 @@
         </button>
       </div>
     {/if}
-    {#if abstractplay.user === null}<LoginForm />{/if}
-    <Overview />
+    {#if children}{@render children()}{:else}
+      {#if abstractplay.user === null}
+        {#if abstractplay.canRemember}<LoginForm />
+        {:else}<p class="empty">Public browsing only. Use the desktop app to sign in to Abstract Play.</p>{/if}
+      {/if}
+      <Overview />
+    {/if}
   {/if}
 </div>
 
 <style>
   header {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     margin-bottom: 14px;
     min-height: 30px;
   }
+  .screen :global(.list .meta) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .screen :global(.card .hint),
+  .screen :global(.list.found) {
+    margin-top: 8px;
+  }
+  .screen :global(.card-head) {
+    flex-wrap: wrap;
+  }
   h1 {
+    overflow-wrap: anywhere;
     margin: 0;
     font-size: 20px;
   }

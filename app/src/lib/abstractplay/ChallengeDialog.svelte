@@ -64,7 +64,8 @@
   let custom = $state(untrack(() => PRESETS.find((p) => p.id === preset)?.clock || pref('abstractplay.custom', '')));
   let seating = $state<Color | 'random'>(untrack(() => pref('abstractplay.seating', 'random') as Color | 'random'));
   let duration = $state(untrack(() => pref('abstractplay.duration', '0')));
-  let opponent = $state('');
+  const invited = untrack(() => abstractplay.newGame?.opponent);
+  let opponent = $state(invited?.name ?? '');
   let setup = $state(untrack(() => pref('abstractplay.setup', 'default')));
   let dicey = $state(untrack(() => pref('abstractplay.dicey', '') === '1'));
   let hard = $state(untrack(() => pref('abstractplay.hard', '1') !== '0'));
@@ -75,28 +76,42 @@
 
   const chosen = $derived(PRESETS.find((p) => p.id === preset) ?? PRESETS[6]);
   const arena = $derived(chosen.arena);
-  const suggestions = $derived(abstractplay.suggestions);
-  const matched = $derived(suggestions.find((p) => p.name.toLowerCase() === opponent.trim().toLowerCase()) ?? null);
-  const opponentProblem = $derived(opponent.trim() !== '' && matched == null ? 'Pick a player from the list.' : null);
+  const suggestions = $derived(
+    abstractplay.directory.filter(
+      (p) =>
+        !abstractplay.isMe(p.id, p.name) && (p.recent || abstractplay.playedRecently.has(p.id) || invited?.id === p.id),
+    ),
+  );
+  const matches = $derived(
+    abstractplay.directory.filter((p) => p.name.toLowerCase() === opponent.trim().toLowerCase()),
+  );
+  const matched = $derived(invited?.name === opponent ? invited : matches.length === 1 ? matches[0] : null);
+  const opponentProblem = $derived(
+    !opponent.trim()
+      ? null
+      : !matched
+        ? 'Pick a unique player from the list.'
+        : abstractplay.isMe(matched.id, matched.name)
+          ? 'Choose another player.'
+          : null,
+  );
   const noteUnits = $derived(notes.length);
-  const notesTooLong = $derived(noteUnits > 128);
+  const notesTooLong = $derived(!arena && noteUnits > 128);
   const ratedLocked = $derived(setup === 'free' || teaching || arena);
   const freeOnArena = $derived(setup === 'free' && arena);
 
-  const described = $derived.by(() => {
-    if (freeOnArena) return 'Free setup is correspondence only';
-    if (arena) return chosen.words;
-    if (preset !== 'custom' && chosen.clock && custom.trim() === chosen.clock) return chosen.words;
-    const parsed = parseClock(custom);
-    if (typeof parsed === 'string') return parsed;
-    return describeClock(parsed[0], parsed[1], parsed[2]);
-  });
-  const clockError = $derived(
-    described === 'Free setup is correspondence only' ||
-      described.startsWith('a ') ||
-      described.startsWith('“') ||
-      described.includes('should be'),
+  const parsed = $derived(parseClock(custom));
+  const clockError = $derived(freeOnArena || (!arena && typeof parsed === 'string'));
+  const described = $derived(
+    freeOnArena
+      ? 'Free setup is correspondence only'
+      : arena
+        ? chosen.words
+        : typeof parsed === 'string'
+          ? parsed
+          : describeClock(...parsed),
   );
+  const open = $derived(!arena && !opponent.trim());
 
   let dialog: HTMLDialogElement;
   $effect(() => {
@@ -106,34 +121,33 @@
   function pickPreset(id: string) {
     preset = id;
     const row = PRESETS.find((p) => p.id === id);
-    if (row && !row.arena) custom = row.clock;
+    if (row?.clock) custom = row.clock;
   }
 
   function editCustom(value: string) {
     custom = value;
-    const match = PRESETS.find((p) => !p.arena && p.clock !== '' && p.clock === value.trim());
-    preset = match ? match.id : 'custom';
+    preset = 'custom';
   }
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
     abstractplay.error = null;
-    if (opponentProblem || clockError || notesTooLong) return;
-    const times = Number(duration);
-    if (!Number.isInteger(times) || times < 0) {
+    if (abstractplay.busy || opponentProblem || clockError || notesTooLong) return;
+    const times = open ? Number(duration) : 0;
+    if (!Number.isInteger(times) || times < 0 || times > 4294967295) {
       abstractplay.error = 'Duration is how many times the challenge may be accepted, or 0 for unlimited.';
       return;
     }
     save('abstractplay.preset', preset);
     save('abstractplay.custom', custom);
     save('abstractplay.seating', seating);
-    save('abstractplay.duration', String(times));
+    if (open) save('abstractplay.duration', String(times));
     save('abstractplay.setup', setup);
     save('abstractplay.dicey', dicey ? '1' : '');
     save('abstractplay.hard', hard ? '1' : '0');
     save('abstractplay.noExplore', noExplore ? '1' : '');
     save('abstractplay.teaching', teaching ? '1' : '');
-    save('abstractplay.rated', rated && !ratedLocked ? '1' : '0');
+    save('abstractplay.rated', rated ? '1' : '0');
     const ok = await abstractplay.challenge({
       preset,
       custom,
@@ -146,7 +160,7 @@
       noExplore,
       teaching,
       rated: rated && !ratedLocked,
-      notes,
+      notes: arena ? '' : notes,
     });
     if (ok) onClose();
   }
@@ -158,7 +172,15 @@
     <div class="grid">
       <label for="ap-opponent">Opponent</label>
       <div>
-        <input id="ap-opponent" bind:value={opponent} list="ap-players" placeholder="Anyone" autocomplete="off" />
+        <!-- svelte-ignore a11y_autofocus -->
+        <input
+          autofocus={!invited}
+          id="ap-opponent"
+          bind:value={opponent}
+          list="ap-players"
+          placeholder="Anyone"
+          autocomplete="off"
+        />
         <datalist id="ap-players">
           {#each suggestions as player (player.id)}<option value={player.name}></option>{/each}
         </datalist>
@@ -166,17 +188,20 @@
 
       <span class="label" id="ap-side-label">You play</span>
       <div class="stack">
-        <SidePicker bind:value={seating} name="ap-side" labelledby="ap-side-label" />
-        <label class="duration"
-          >Duration
-          <input
-            type="text"
-            inputmode="numeric"
-            bind:value={duration}
-            disabled={arena || opponent.trim() !== ''}
-            aria-label="How many times an open challenge may be accepted"
-          />
-        </label>
+        {#if arena}<span class="hint">Abstract Play assigns colors.</span>{:else}<SidePicker
+            bind:value={seating}
+            name="ap-side"
+            labelledby="ap-side-label"
+          />{/if}
+        {#if open}<label class="duration"
+            >Duration
+            <input
+              type="text"
+              inputmode="numeric"
+              bind:value={duration}
+              aria-label="How many times an open challenge may be accepted"
+            />
+          </label>{/if}
       </div>
 
       <label for="ap-preset">Time control</label>
@@ -228,15 +253,15 @@
 
       <label for="ap-notes">Notes</label>
       <div class="stack">
-        <textarea id="ap-notes" bind:value={notes} rows="3"></textarea>
-        <p class="count" class:over={notesTooLong}>{noteUnits}/128</p>
+        <textarea id="ap-notes" class:overflow={notesTooLong} bind:value={notes} rows="3"></textarea>
+        {#if !arena}<p class="count" class:over={notesTooLong}>{noteUnits}/128</p>{/if}
         {#if notesTooLong}<p class="over">Extra: {notes.slice(128)}</p>{/if}
       </div>
     </div>
     <p class="hint">
       {#if arena}
         Live games ignore notes, hard time, exploration and teaching, and are unrated.
-        {#if seating !== 'random'}Color choice is not sent for a live table; Abstract Play seats the table.{/if}
+        {#if matched}Only {matched.name} can join.{/if}
       {:else if opponent.trim()}
         Only {opponent.trim()} can accept.
       {:else}
@@ -266,6 +291,7 @@
 <style>
   dialog {
     width: min(520px, 92vw);
+    max-width: calc(100vw - 64px);
   }
   h2 {
     margin: 0 0 14px;
@@ -273,9 +299,22 @@
   }
   .grid {
     display: grid;
-    grid-template-columns: auto 1fr;
+    grid-template-columns: auto minmax(0, 1fr);
+    font-size: 13px;
     gap: 10px 12px;
     align-items: start;
+  }
+  #ap-opponent {
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .hint {
+    margin: 4px 0;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .error {
+    color: var(--warn);
   }
   .stack {
     display: flex;
@@ -285,8 +324,8 @@
   }
   .checks {
     display: flex;
-    flex-direction: column;
-    gap: 4px;
+    flex-wrap: wrap;
+    gap: 6px 14px;
   }
   .duration {
     display: flex;
@@ -296,6 +335,9 @@
   }
   .duration input {
     width: 4.5em;
+  }
+  textarea.overflow {
+    border-color: var(--warn);
   }
   textarea {
     resize: vertical;
@@ -318,14 +360,27 @@
   }
   .segmented label {
     padding: 4px 10px;
+    cursor: pointer;
+    position: relative;
+  }
+  .segmented label + label {
+    border-left: 1px solid var(--border);
+  }
+  .segmented label:focus-within {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
   }
   .segmented label.on {
-    background: var(--hover);
+    background: var(--accent);
+    color: var(--accent-text);
   }
   .segmented input {
     position: absolute;
     opacity: 0;
     pointer-events: none;
+  }
+  .spacer {
+    flex: 1;
   }
   .buttons {
     display: flex;

@@ -72,14 +72,6 @@ impl Followed {
             Followed::Play(seat) => seat.chat(text),
         }
     }
-
-    /// The Abstract Play game id, when this seat is one.
-    pub fn abstract_play_id(&self) -> Option<String> {
-        match self {
-            Followed::Play(seat) => Some(seat.game_id()),
-            Followed::Room(_) => None,
-        }
-    }
 }
 
 /// One followed Abstract Play game.
@@ -107,6 +99,10 @@ struct Snap {
 impl Seat {
     pub fn view(&self) -> WatchView {
         lock(&self.view).clone()
+    }
+
+    pub fn belongs_to(&self, client: &Client) -> bool {
+        self.client.same_session(client)
     }
 
     pub fn game_id(&self) -> String {
@@ -256,7 +252,6 @@ pub async fn open(
             view.clone(),
             snap.clone(),
             wake.clone(),
-            game.live && !game.over,
         );
         tauri::async_runtime::spawn(run)
     };
@@ -377,7 +372,7 @@ fn watch_of(game: &Playing, mine: Option<Color>) -> WatchView {
     WatchView {
         gid: game.id.clone(),
         state: if game.over { WatchState::Ended } else { WatchState::Following },
-        detail: mine.is_none().then(|| "Watching: this account isn't seated in the game.".into()),
+        detail: mine.is_none().then(|| "Watching only. Moves are not sent.".into()),
         delayed: false,
         finished_id: None,
         side: mine,
@@ -432,9 +427,12 @@ async fn follow(
     view: Arc<Mutex<WatchView>>,
     snap: Arc<Mutex<Snap>>,
     wake: Arc<Notify>,
-    initial_live: bool,
 ) {
-    let socket = client.watch_game(&id, initial_live);
+    let live = {
+        let v = lock(&view);
+        !v.postal && v.state != WatchState::Ended
+    };
+    let socket = client.watch_game(&id, live);
     loop {
         let wait = {
             if lock(&target.session).generation() != generation {
@@ -505,7 +503,7 @@ fn publish(target: &Target, view: &Mutex<WatchView>, game: &Playing) {
     let before = current.clone();
     if game.over {
         current.state = WatchState::Ended;
-        if current.detail.as_deref() == Some("Watching: this account isn't seated in the game.") {
+        if current.detail.as_deref() == Some("Watching only. Moves are not sent.") {
             current.detail = None;
         }
     } else if current.state == WatchState::Reconnecting {

@@ -41,6 +41,7 @@ tar = "0.4.46"
 zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
 open = "5"
 arboard = { version = "3.7.0", default-features = false }
+keyring = { version = "3.6.3", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust", "vendored"] }
 
 # For matching GTK's own widgets to the appearance (commands.rs); the
 # version Tauri uses.

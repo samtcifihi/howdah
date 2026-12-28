@@ -44,8 +44,7 @@ impl Seat {
     }
 }
 
-/// A game in progress. Correspondence games come from `games` (`type:
-/// current`); arena games are not in that list.
+/// A game in progress, from the public list or the dashboard.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CurrentGame {
     pub id: String,
@@ -84,6 +83,7 @@ pub struct Challenge {
 /// A game that has ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FinishedGame {
+    pub live: bool,
     pub id: String,
     pub gold: String,
     pub silver: String,
@@ -107,6 +107,11 @@ pub struct LiveTable {
     pub time_control: String,
     pub players: Vec<String>,
     pub status: String,
+    pub host_id: String,
+    pub invite_id: Option<String>,
+    pub open: bool,
+    pub seats: Vec<String>,
+    pub variants: Vec<String>,
 }
 
 /// Someone whose `lastSeen` is inside [`ONLINE_WINDOW_MS`].
@@ -126,10 +131,12 @@ pub struct OnlinePlayer {
 /// who is not online right now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DirectoryPlayer {
+    pub last_seen_ms: Option<i64>,
     pub id: String,
     pub name: String,
     /// Seen in the last week, or named on a current or recent Arimaa game.
     pub recent: bool,
+    pub country: String,
     /// The default-variants rating, when the daily file has one. Filled
     /// whether or not this player is online.
     pub rating: Option<i32>,
@@ -160,10 +167,19 @@ pub fn snapshot(
     users: &Value,
     now_ms: i64,
 ) -> Result<LobbySnapshot, Error> {
-    let challenges = parse_challenges(as_array(challenges)?)?;
-    let current = parse_current(as_array(current)?)?;
-    let recent = parse_recent(recent)?;
-    let tables = parse_tables(tables)?;
+    let challenges = parse_challenges(as_array(challenges)?);
+    let current = parse_current(as_array(current)?);
+    let mut recent = parse_recent(recent)?;
+    recent.truncate(40);
+    let mut tables = parse_tables(tables)?;
+    let names: std::collections::HashMap<_, _> =
+        as_array(users)?.iter().filter_map(|p| Some((text(p, "id")?, text(p, "name")?))).collect();
+    for t in &mut tables {
+        if !t.seats.is_empty() {
+            t.players =
+                t.seats.iter().map(|id| names.get(id.as_str()).copied().unwrap_or("?").to_string()).collect();
+        }
+    }
     let users = as_array(users)?;
     let mut played = std::collections::BTreeSet::new();
     for game in current.iter() {
@@ -205,9 +221,15 @@ pub fn snapshot(
                 rd: None,
             });
         }
-        if seen_week || in_games {
-            suggestions.push(DirectoryPlayer { id, name, recent: true, rating: None, rd: None });
-        }
+        suggestions.push(DirectoryPlayer {
+            last_seen_ms: last,
+            id,
+            name,
+            country: text(user, "country").unwrap_or("").to_string(),
+            recent: seen_week || in_games,
+            rating: None,
+            rd: None,
+        });
     }
     online.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.id.cmp(&b.id)));
     suggestions.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.id.cmp(&b.id)));
@@ -230,7 +252,7 @@ pub fn name_ids(users: &Value) -> std::collections::HashMap<String, String> {
     map
 }
 
-fn parse_challenges(list: &[Value]) -> Result<Vec<Challenge>, Error> {
+pub(crate) fn parse_challenges(list: &[Value]) -> Vec<Challenge> {
     let mut out = Vec::new();
     for item in list {
         if text(item, "metaGame").unwrap_or("arimaa") != "arimaa" {
@@ -241,10 +263,8 @@ fn parse_challenges(list: &[Value]) -> Result<Vec<Challenge>, Error> {
             continue;
         }
         let challenger = item.get("challenger").unwrap_or(&Value::Null);
-        let players = item.get("players").and_then(Value::as_array);
-        let opponent = players.and_then(|list| {
-            list.iter().find(|p| text(p, "id") != text(challenger, "id") && text(p, "name").is_some())
-        });
+        let players = item.get("challengees").or_else(|| item.get("players")).and_then(Value::as_array);
+        let opponent = players.and_then(|list| list.iter().find(|p| text(p, "id") != text(challenger, "id")));
         let start = flex_u32(item.get("clockStart")).unwrap_or(0);
         let inc = flex_u32(item.get("clockInc")).unwrap_or(0);
         let max = flex_u32(item.get("clockMax")).unwrap_or(start);
@@ -266,10 +286,7 @@ fn parse_challenges(list: &[Value]) -> Result<Vec<Challenge>, Error> {
             no_explore: item.get("noExplore").and_then(Value::as_bool).unwrap_or(false),
         });
     }
-    // Newest first. The wire date is milliseconds.
-    out.sort_by(|a, b| a.id.cmp(&b.id));
-    // Stable by date instead, when we kept it. Re-parse order: sort by dateIssued desc via a side channel.
-    Ok(sort_challenges(list, out))
+    sort_challenges(list, out)
 }
 
 fn sort_challenges(list: &[Value], mut challenges: Vec<Challenge>) -> Vec<Challenge> {
@@ -284,7 +301,7 @@ fn sort_challenges(list: &[Value], mut challenges: Vec<Challenge>) -> Vec<Challe
     challenges
 }
 
-fn parse_current(list: &[Value]) -> Result<Vec<CurrentGame>, Error> {
+pub(crate) fn parse_current(list: &[Value]) -> Vec<CurrentGame> {
     let mut out = Vec::new();
     for item in list {
         if text(item, "metaGame").unwrap_or("arimaa") != "arimaa" {
@@ -294,11 +311,16 @@ fn parse_current(list: &[Value]) -> Result<Vec<CurrentGame>, Error> {
         if players.len() < 2 {
             continue;
         }
-        let gold_to_move = match item.get("toMove") {
-            Some(Value::String(s)) if s == "1" => Some(true),
-            Some(Value::String(s)) if s == "2" => Some(false),
-            Some(Value::Number(n)) if n.as_u64() == Some(1) => Some(true),
-            Some(Value::Number(n)) if n.as_u64() == Some(2) => Some(false),
+        if text(item, "id").is_none_or(str::is_empty)
+            || text(item, "toMove") == Some("")
+            || item.get("gameEnded").and_then(Value::as_i64).is_some_and(|t| t > 0)
+        {
+            continue;
+        }
+        // AP indexes the players array from zero. Winner numbers, in contrast, start at one.
+        let gold_to_move = match flex_u32(item.get("toMove")) {
+            Some(0) => Some(true),
+            Some(1) => Some(false),
             _ => None,
         };
         out.push(CurrentGame {
@@ -311,7 +333,7 @@ fn parse_current(list: &[Value]) -> Result<Vec<CurrentGame>, Error> {
             live: item.get("playMode").and_then(Value::as_str) == Some("arena"),
         });
     }
-    Ok(out)
+    out
 }
 
 fn seat(player: &Value) -> Seat {
@@ -327,7 +349,7 @@ fn seat(player: &Value) -> Seat {
     }
 }
 
-fn parse_recent(value: &Value) -> Result<Vec<FinishedGame>, Error> {
+pub(crate) fn parse_recent(value: &Value) -> Result<Vec<FinishedGame>, Error> {
     let list = value
         .get("items")
         .and_then(Value::as_array)
@@ -343,12 +365,16 @@ fn parse_recent(value: &Value) -> Result<Vec<FinishedGame>, Error> {
             continue;
         }
         let winner = item.get("winner").and_then(Value::as_array);
-        let gold_won = match winner.and_then(|w| w.first()).and_then(Value::as_u64) {
+        let gold_won = match winner.filter(|w| w.len() == 1).and_then(|w| w.first()).and_then(Value::as_u64) {
             Some(1) => Some(true),
             Some(2) => Some(false),
             _ => None,
         };
+        if text(item, "id").is_none_or(str::is_empty) {
+            continue;
+        }
         out.push(FinishedGame {
+            live: text(item, "playMode") == Some("arena"),
             id: text(item, "id").unwrap_or("").to_string(),
             gold: text(&players[0], "name").unwrap_or("?").to_string(),
             silver: text(&players[1], "name").unwrap_or("?").to_string(),
@@ -359,12 +385,20 @@ fn parse_recent(value: &Value) -> Result<Vec<FinishedGame>, Error> {
             gold_won,
             variants: strings(item.get("variants")),
             moves: flex_u32(item.get("numMoves")).unwrap_or(0),
-            end: text(item, "gameEndKind").unwrap_or("").to_string(),
-            ended_ms: item.get("gameEnded").and_then(Value::as_i64).unwrap_or(0),
+            end: if winner.is_some_and(|w| w.len() == 2) {
+                "draw"
+            } else {
+                text(item, "gameEndKind").unwrap_or("")
+            }
+            .to_string(),
+            ended_ms: item
+                .get("gameEnded")
+                .and_then(Value::as_i64)
+                .or_else(|| item.get("lastMoveTime").and_then(Value::as_i64))
+                .unwrap_or(0),
         });
     }
     out.sort_by(|a, b| b.ended_ms.cmp(&a.ended_ms).then(a.id.cmp(&b.id)));
-    out.truncate(40);
     Ok(out)
 }
 
@@ -395,11 +429,25 @@ fn parse_tables(value: &Value) -> Result<Vec<LiveTable>, Error> {
         if id.is_empty() {
             continue;
         }
+        let mut seats = strings(item.get("seatUserIds"));
+        seats.retain(|id| !id.is_empty());
+        let tc = text(item, "arenaTcId");
         out.push(LiveTable {
+            host_id: text(item, "hostId").unwrap_or("").to_string(),
+            invite_id: text(item, "inviteUserId").map(str::to_string),
+            open: item.get("open").and_then(Value::as_bool).unwrap_or(false),
+            seats,
+            variants: strings(item.get("variants")),
             id,
             time_control: text(item, "tcLabel")
                 .or_else(|| text(item, "label"))
-                .or_else(|| text(item, "arenaTcId"))
+                .or_else(|| {
+                    crate::PRESETS
+                        .into_iter()
+                        .find(|p| p.is_arena() && p.arena_id() == tc)
+                        .map(crate::Preset::label)
+                })
+                .or(tc)
                 .unwrap_or("")
                 .to_string(),
             players,
@@ -437,6 +485,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_table_keeps_its_seats_and_an_offline_player_can_be_found() {
+        use serde_json::json;
+        let table = json!({"tableId":"t","state":"waiting","hostId":"a","seatUserIds":["a"],
+            "inviteUserId":"b","open":false,"metaGame":"arimaa"});
+        let users = json!([{"id":"a","name":"Ada"},{"id":"b","name":"Bob"}]);
+        let snap =
+            snapshot(&json!([]), &json!([]), &json!([]), &json!({"tables":[table]}), &users, 0).unwrap();
+        assert_eq!(snap.tables[0].players, ["Ada"]);
+        assert_eq!(snap.tables[0].invite_id.as_deref(), Some("b"));
+        assert_eq!(snap.tables[0].status, "waiting");
+        assert!(!snap.tables[0].open);
+        assert_eq!(snap.suggestions.len(), 2);
+        assert!(!snap.suggestions[1].recent);
+        assert!(snap.online.is_empty());
+        let games =
+            parse_recent(&json!([{"id":"end","metaGame":"arimaa","players":users,"winner":[1,2]}])).unwrap();
+        assert_eq!(games[0].gold_won, None);
+        assert_eq!(games[0].end, "draw");
+    }
+
+    #[test]
     fn variant_names_follow_the_dialog() {
         assert_eq!(variant_label(&[]), "Default");
         assert_eq!(variant_label(&["eee".into()]), "Endless Endgame");
@@ -448,7 +517,7 @@ mod tests {
     #[test]
     fn challenges_from_the_server_keep_their_clock_and_notes() {
         let list: Value = serde_json::from_str(include_str!("../tests/fixtures/challenges.json")).unwrap();
-        let parsed = parse_challenges(list.as_array().unwrap()).unwrap();
+        let parsed = parse_challenges(list.as_array().unwrap());
         assert!(parsed.len() >= 2);
         let first = parsed.iter().find(|c| c.variants == ["eee".to_string(), "dicey".to_string()]).unwrap();
         assert_eq!(first.challenger, "Samraku");

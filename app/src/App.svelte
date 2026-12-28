@@ -147,9 +147,11 @@
   /** A player's note, opened from their name on an Abstract Play board. */
   let noteSeat = $state<{ gameId: string; side: Color; name: string } | null>(null);
   /** This window is its own page, so the lobby's login has to be asked here too. */
-  const abstractPlayGame = $derived(view?.gameInfo.abstractPlayId ?? null);
+  const abstractPlayGame = $derived(
+    view?.gameInfo.abstractPlayDev === abstractplay.dev ? view?.gameInfo.abstractPlayId : null,
+  );
   $effect(() => {
-    if (!abstractPlayGame) return;
+    if (!view?.gameInfo.abstractPlayId) return;
     return abstractplay.start();
   });
   $effect(() => {
@@ -1027,7 +1029,7 @@
 
   /** A private note on that seat. Your own name does nothing. */
   function openPlayerNote(side: Color) {
-    const gameId = view?.gameInfo.abstractPlayId;
+    const gameId = abstractPlayGame;
     if (!gameId || !view) return;
     const name = (view.players?.[side].name ?? view.tagNames[side === 'gold' ? 0 : 1] ?? '').trim();
     const me = abstractplay.user?.trim().toLowerCase();
@@ -1299,7 +1301,7 @@
           {now}
           {theme}
           away={watch?.away[top === 'gold' ? 0 : 1] ?? false}
-          onName={view.gameInfo.abstractPlayId ? openPlayerNote : undefined}
+          onName={abstractPlayGame ? openPlayerNote : undefined}
         />
       {/if}
       <div class="board-wrap" class:with-bar={analysisOpen && !solving}>
@@ -1360,7 +1362,7 @@
               {theme}
               away={watch?.away[bottom === 'gold' ? 0 : 1] ?? false}
               mirrored={perspective === 'neutral'}
-              onName={view.gameInfo.abstractPlayId ? openPlayerNote : undefined}
+              onName={abstractPlayGame ? openPlayerNote : undefined}
             />
           </div>
           {#if turnActive}

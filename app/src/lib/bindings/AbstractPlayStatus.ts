@@ -3,7 +3,11 @@
 /**
  * Who is logged in to Abstract Play.
  */
-export type AbstractPlayStatus = { 
+export type AbstractPlayStatus = { userId: string | null, 
+/**
+ * A previous build saved an obfuscated token, pending migration or removal.
+ */
+legacy: boolean, canRemember: boolean, 
 /**
  * The name to show, while signed in.
  */

@@ -32,4 +32,8 @@ gameId: string | null,
  * The `GameId` when `Site` is abstractplay.com or a host under it.
  * Notes on the board use this; it is not an arimaa.com id.
  */
-abstractPlayId: string | null, };
+abstractPlayId: string | null, 
+/**
+ * Notes should only use the server the game was opened from.
+ */
+abstractPlayDev: boolean, };

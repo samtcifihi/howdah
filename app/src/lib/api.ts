@@ -23,6 +23,7 @@ import type { GameroomGames } from './bindings/GameroomGames';
 import type { GameroomStatus } from './bindings/GameroomStatus';
 import type { AbstractPlayChallengeInput } from './bindings/AbstractPlayChallengeInput';
 import type { AbstractPlayLobby } from './bindings/AbstractPlayLobby';
+import type { ApFinishedView } from './bindings/ApFinishedView';
 import type { AbstractPlayStatus } from './bindings/AbstractPlayStatus';
 import type { ApGameNotes } from './bindings/ApGameNotes';
 import type { MatchSpec } from './bindings/MatchSpec';
@@ -330,9 +331,16 @@ function makeApi(sid: () => SessionId | null) {
     /** Points the client at the dev server, or back at production. Saved logins stay separate. */
     abstractPlayUseDev: (dev: boolean) => invoke<AbstractPlayStatus>('abstractplay_use_dev', { dev }),
     /** Signs in. An empty password uses the saved refresh token; `remember`
-     * stores that token (obfuscated), not the password. */
-    abstractPlayLogin: (username: string, password: string, remember: boolean) =>
-      invoke<AbstractPlayStatus>('abstractplay_login', { username, password, remember }),
+     * uses the OS credential store for that token. */
+    abstractPlayLogin: (username: string, password: string, remember: boolean, dev: boolean) =>
+      invoke<AbstractPlayStatus>('abstractplay_login', { username, password, remember, dev }),
+    abstractPlayForget: (dev: boolean) => invoke<AbstractPlayStatus>('abstractplay_forget', { dev }),
+    abstractPlayArchive: () => invoke<ApFinishedView[]>('abstractplay_archive'),
+    abstractPlayLobbyAction: (
+      action: 'join' | 'leave' | 'cancel' | 'ready' | 'unready' | 'withdraw',
+      id: string,
+      standing = false,
+    ) => invoke<void>('abstractplay_lobby_action', { action, id, standing }),
     abstractPlayLogout: () => invoke<void>('abstractplay_logout'),
     /** The homepage lists. Public rows need no login. */
     abstractPlayLobby: () => invoke<AbstractPlayLobby>('abstractplay_lobby'),
@@ -349,7 +357,8 @@ function makeApi(sid: () => SessionId | null) {
     abstractPlayGameNotes: (id: string) => invoke<ApGameNotes>('abstractplay_game_notes', { id }),
     abstractPlaySetGameNote: (id: string, note: string) => invoke<void>('abstractplay_set_game_note', { id, note }),
     /** Plays an Abstract Play game in this session: your moves are sent, and the opponent's arrive. */
-    abstractPlayPlay: (id: string) => invoke<void>('abstractplay_play', { session: sid(), id }),
+    abstractPlayPlay: (id: string, watchOnly = false) =>
+      invoke<void>('abstractplay_play', { session: sid(), id, watchOnly }),
     /** The session already playing this Abstract Play game, if one is. */
     abstractPlayGameSession: (id: string) => invoke<SessionId | null>('abstractplay_game_session', { id }),
     /** The games being played on arimaa.com now, and the last few finished. */

@@ -106,24 +106,31 @@ impl Ratings {
         self.by_user.get(&(user.to_string(), rating_pool(variants)))
     }
 
+    // AP's batchRatings.ts starts new pools at 1200 with RD 350.
+    // A missing download is different from a player with no games.
+    pub fn display(&self, user: &str, variants: &[String]) -> Option<Glicko> {
+        self.get(user, variants)
+            .copied()
+            .or_else(|| (self.known() && !user.is_empty()).then_some(Glicko { low: 500, rd: 350 }))
+    }
+
     pub fn text_for(&self, user: &str, variants: &[String]) -> Option<String> {
-        self.get(user, variants).map(|g| g.text())
+        self.display(user, variants).map(|g| g.text())
     }
 
     /// Fills ratings on the public lists. Online players are sorted by the
-    /// default-variants rating, highest first; a player with none sorts
-    /// last, then by name. Suggested players get that same rating, so a
+    /// default-variants rating, highest first; ties sort by name. Suggested players get that same rating, so a
     /// page does not depend on them being online. `by_name` (lower-case
     /// name to id) covers a finished game whose seats have names but no ids.
     pub fn decorate(&self, snap: &mut LobbySnapshot, by_name: &HashMap<String, String>) {
         for player in &mut snap.online {
-            if let Some(glicko) = self.get(&player.id, &[]) {
+            if let Some(glicko) = self.display(&player.id, &[]) {
                 player.rating = Some(glicko.low);
                 player.rd = Some(glicko.rd);
             }
         }
         for player in &mut snap.suggestions {
-            if let Some(glicko) = self.get(&player.id, &[]) {
+            if let Some(glicko) = self.display(&player.id, &[]) {
                 player.rating = Some(glicko.low);
                 player.rd = Some(glicko.rd);
             }
@@ -142,7 +149,18 @@ impl Ratings {
             fill_seat(self, &mut game.gold, &game.variants, by_name);
             fill_seat(self, &mut game.silver, &game.variants, by_name);
         }
-        for game in &mut snap.recent {
+        self.fill_finished(&mut snap.recent, by_name);
+    }
+
+    pub(crate) fn fill_finished(&self, games: &mut [crate::FinishedGame], by_name: &HashMap<String, String>) {
+        for game in games {
+            for (id, name) in [(&mut game.gold_id, &game.gold), (&mut game.silver_id, &game.silver)] {
+                if id.is_empty()
+                    && let Some(found) = by_name.get(&name.to_lowercase())
+                {
+                    id.clone_from(found);
+                }
+            }
             game.gold_rating = lookup(self, &game.gold_id, &game.gold, &game.variants, by_name);
             game.silver_rating = lookup(self, &game.silver_id, &game.silver, &game.variants, by_name);
         }
@@ -232,6 +250,8 @@ mod tests {
         let other = book.get("u2", &["eee".into(), "dicey".into()]).unwrap();
         assert_eq!((other.low, other.rd), (1420, 40));
         assert!(book.get("u1", &["eee".into()]).is_none());
+        assert_eq!(book.text_for("u1", &["eee".into()]).as_deref(), Some("500 (350)"));
+        assert_eq!(Ratings::default().text_for("u1", &[]), None);
         assert!(book.known());
     }
 

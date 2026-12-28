@@ -81,6 +81,7 @@
   }
 
   const gameNoteId = $derived(view.gameInfo.abstractPlayId);
+  const sameServer = $derived(view.gameInfo.abstractPlayDev === abstractplay.dev);
   let gameNote = $state('');
   let gameNoteLoaded = $state<string | null>(null);
   let gameNoteError = $state<string | null>(null);
@@ -97,7 +98,7 @@
     gameNote = '';
     gameNoteLoaded = null;
     gameNoteError = null;
-    if (!id || !who) return;
+    if (!id || !who || !sameServer) return;
     let gone = false;
     void api
       .abstractPlayGameNotes(id)
@@ -115,7 +116,7 @@
   });
 
   async function saveGameNote() {
-    if (!gameNoteId) return;
+    if (!gameNoteId || !sameServer || gameNoteLoaded == null) return;
     gameNoteBusy = true;
     gameNoteError = null;
     try {
@@ -163,11 +164,14 @@
       {onkeydown}></textarea>
     {#if gameNoteId}
       <label class="note-label" for="ap-game-note">Game note</label>
-      {#if !abstractplay.user}
+      {#if !sameServer}
+        <p class="hint">Switch to this game’s Abstract Play server to use notes.</p>
+      {:else if !abstractplay.user}
         <p class="hint">Log in to read or edit the note on this game.</p>
       {:else}
         <textarea
           id="ap-game-note"
+          disabled={gameNoteBusy || gameNoteLoaded == null}
           bind:value={gameNote}
           rows="3"
           aria-label="Private note on this game"

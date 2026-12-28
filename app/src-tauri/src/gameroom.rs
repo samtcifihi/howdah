@@ -198,7 +198,7 @@ impl SavedLogin {
     }
 
     /// Like [`Self::save`], with the file's own explanation of what
-    /// `password` holds. Abstract Play stores a refresh token there.
+    /// `password` holds.
     pub(crate) fn save_with_note(&self, username: &str, password: &str, note: &str) -> std::io::Result<()> {
         let Some(path) = &self.path else { return Ok(()) };
         if let Some(dir) = path.parent() {

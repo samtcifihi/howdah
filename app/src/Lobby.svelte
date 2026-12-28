@@ -118,6 +118,12 @@
     return p === 'players' || p === 'watch' || p === 'finished' || p.startsWith('profile:');
   }
   let abstractplayOpen = $state(readList('lobby.abstractplayPanels').filter((p): p is ApTab => isApPanel(p)));
+  let profileServer = pref('abstractplay.dev') === '1';
+  $effect(() => {
+    if (abstractplay.user === undefined || abstractplay.dev === profileServer) return;
+    profileServer = abstractplay.dev;
+    for (const panel of abstractplayOpen) if (apProfileId(panel)) closeAbstractPlayPanel(panel);
+  });
   let testsOpen = $state(readList('lobby.testPanels'));
   /** The opened tests' names, for the sidebar while the daemon is away. */
   let testNames = $state<Record<string, string>>(readNames());
@@ -456,11 +462,11 @@
 
   /** Opens a seat at Abstract Play game `id`. A board already following
    * it is shown instead, and takes the seat if it was only watching. */
-  async function playAbstractPlay(id: string): Promise<string | null> {
+  async function playAbstractPlay(id: string, watchOnly: boolean): Promise<string | null> {
+    if (watchOnly) return openNew((a) => a.abstractPlayPlay(id, true), null, 'Watching the game on abstractplay.com…');
     const existing = await api.abstractPlayGameSession(id).catch(() => null);
     if (existing != null) {
       try {
-        if (games.watches[existing]?.side == null) await apiFor(existing).abstractPlayPlay(id);
         showListed(existing);
         return null;
       } catch (e) {
@@ -559,7 +565,7 @@
     abstractplay.setOpener((record, loading) => openNew((a) => a.loadGame(record), null, loading));
     abstractplay.setPlayer(playAbstractPlay);
     abstractplay.setNavigator(openAbstractPlayPanel);
-    const stopAbstractPlay = abstractplay.start();
+    const stopAbstractPlay = abstractplay.start(true);
     // The store passes on the lobby poll's lists (`lobbyGames`).
     const stopGameroom = gameroom.start(lobbyGames);
     const stopChatroom = chatroom.start();
@@ -656,7 +662,7 @@
       showRecord ||
       closing != null ||
       gameroom.newGame != null ||
-      abstractplay.newGame ||
+      abstractplay.newGame != null ||
       abstractplay.discord,
   );
 
@@ -1079,7 +1085,7 @@
   <NewGameroomGameDialog initial={gameroom.newGame} onClose={() => (gameroom.newGame = null)} />
 {/if}
 {#if abstractplay.newGame}
-  <AbstractPlayChallengeDialog onClose={() => (abstractplay.newGame = false)} />
+  <AbstractPlayChallengeDialog onClose={() => (abstractplay.newGame = null)} />
 {/if}
 {#if abstractplay.discord}
   <AbstractPlayDiscordDialog onClose={() => (abstractplay.discord = false)} />

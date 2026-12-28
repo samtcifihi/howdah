@@ -4,14 +4,6 @@
   // itself is not stored.
   import { abstractplay } from './store.svelte';
 
-  const savedName = (key: string) => {
-    try {
-      return localStorage.getItem(key) ?? '';
-    } catch {
-      return '';
-    }
-  };
-
   let username = $state('');
   let password = $state('');
   let remember = $state(false);
@@ -27,14 +19,16 @@
     const key = `${dev}:${saved ?? ''}`;
     if (key === seen) return;
     seen = key;
-    username = saved ?? savedName(dev ? 'abstractplay.dev.username' : 'abstractplay.username');
+    username = saved ?? '';
     remember = saved != null;
     password = '';
   });
 
   function login(e: SubmitEvent) {
     e.preventDefault();
-    void abstractplay.login(username, password, remember).then(() => (password = ''));
+    if (abstractplay.busy) return;
+    void abstractplay.login(username, password, remember);
+    password = '';
   }
 </script>
 
@@ -65,18 +59,26 @@
     placeholder={usesSaved ? 'Saved login' : ''}
   />
   <label class="check">
-    <input type="checkbox" bind:checked={remember} />
+    <input type="checkbox" bind:checked={remember} disabled={abstractplay.busy} />
     Remember password
   </label>
   <p class="hint small">
-    The password is not sent to Abstract Play and is not saved. Sign-in uses Cognito's password proof.
+    Howdah uses your password locally for Cognito sign-in and does not save it.
     {#if remember}
-      What is saved is a refresh token, obfuscated rather than encrypted: anyone who can read your files could stay
-      signed in until it expires.
-    {:else}
-      Nothing is saved{abstractplay.savedUser ? ', and logging in forgets the saved login' : ''}.
+      The system credential store keeps a refresh token. Anyone using your unlocked account can log back in, even after
+      you log out.
+    {:else if abstractplay.savedUser}
+      Logging in will remove the saved login for this server.
     {/if}
   </p>
+  {#if abstractplay.legacy}<p class="error">
+      An older version stored this token in a readable file. Log in to move it to the system store or forget it below.
+    </p>{/if}
+  {#if abstractplay.savedUser}
+    <button type="button" class="subtle" disabled={abstractplay.busy} onclick={() => abstractplay.forget()}
+      >Forget saved login</button
+    >
+  {/if}
   {#if abstractplay.error}<p class="error" role="alert">{abstractplay.error}</p>{/if}
   <button class="primary" type="submit" disabled={abstractplay.busy || !username.trim() || (!password && !usesSaved)}>
     {abstractplay.busy ? 'Logging in…' : 'Log in'}
@@ -108,6 +110,10 @@
   }
   .check {
     margin-top: 6px;
+  }
+  .error {
+    color: var(--warn);
+    font-size: 13px;
   }
   button {
     align-self: flex-end;

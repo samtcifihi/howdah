@@ -495,7 +495,7 @@ pub fn abstractplay_status(state: State<Backend>) -> AbstractPlayStatus {
 }
 
 #[tauri::command]
-pub fn abstractplay_use_dev(state: State<Backend>, dev: bool) -> AbstractPlayStatus {
+pub fn abstractplay_use_dev(state: State<Backend>, dev: bool) -> Result<AbstractPlayStatus, ApiError> {
     state.abstractplay_use_dev(dev)
 }
 
@@ -505,8 +505,17 @@ pub async fn abstractplay_login(
     username: String,
     password: String,
     remember: bool,
+    dev: bool,
 ) -> Result<AbstractPlayStatus, ApiError> {
-    state.abstractplay_login(&username, &password, remember).await
+    state.abstractplay_login(&username, &password, remember, dev).await
+}
+
+#[tauri::command]
+pub async fn abstractplay_forget(
+    state: State<'_, Backend>,
+    dev: bool,
+) -> Result<AbstractPlayStatus, ApiError> {
+    state.abstractplay_forget(dev).await
 }
 
 #[tauri::command]
@@ -517,6 +526,23 @@ pub async fn abstractplay_logout(state: State<'_, Backend>) -> Result<(), ApiErr
 #[tauri::command]
 pub async fn abstractplay_lobby(state: State<'_, Backend>) -> Result<AbstractPlayLobby, ApiError> {
     state.abstractplay_lobby().await
+}
+
+#[tauri::command]
+pub async fn abstractplay_archive(
+    state: State<'_, Backend>,
+) -> Result<Vec<crate::dto::ApFinishedView>, ApiError> {
+    state.abstractplay_archive().await
+}
+
+#[tauri::command]
+pub async fn abstractplay_lobby_action(
+    state: State<'_, Backend>,
+    action: String,
+    id: String,
+    standing: bool,
+) -> Result<(), ApiError> {
+    state.abstractplay_lobby_action(&action, &id, standing).await
 }
 
 #[tauri::command]
@@ -582,8 +608,9 @@ pub async fn abstractplay_play(
     state: State<'_, Backend>,
     session: SessionId,
     id: String,
+    watch_only: bool,
 ) -> Result<(), ApiError> {
-    state.abstractplay_play(session, &id).await
+    state.abstractplay_play(session, &id, watch_only).await
 }
 
 #[tauri::command]

@@ -166,7 +166,7 @@ pub fn draft_from_preset(preset: Preset) -> String {
 /// The `pars` of `new_challenge`, or of `create_arena_table` when the
 /// draft is an arena preset. `Err` is a reason the dialog can show.
 pub fn request(draft: &ChallengeDraft) -> Result<ChallengeRequest, Error> {
-    if note_units(&draft.notes) > NOTES_MAX {
+    if !draft.preset.is_arena() && note_units(&draft.notes) > NOTES_MAX {
         return Err(Error::Data(format!("notes are longer than {NOTES_MAX} characters")));
     }
     let mut variants = Vec::new();

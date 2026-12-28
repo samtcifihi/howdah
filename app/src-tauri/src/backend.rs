@@ -254,7 +254,7 @@ impl Backend {
             engines: Arc::new(Mutex::new(registry)),
             catalog: Arc::new(Mutex::new(catalog)),
             gameroom: Arc::new(Gameroom::new(saved_login, events.clone())),
-            abstractplay: AbstractPlay::new(SavedLogin::new(None), SavedLogin::new(None)),
+            abstractplay: AbstractPlay::new(None),
             puzzles: PuzzleBook::new(),
             tourney: Arc::new(Tourney::new(howdah_tourney::default_data_dir(), events.clone())),
             following: tokio::sync::Mutex::new(()),
@@ -276,11 +276,9 @@ impl Backend {
         self
     }
 
-    /// Keeps the remembered Abstract Play logins at `path` (production)
-    /// and, beside it, `abstractplay-dev-login.json`. `None` never saves.
+    /// Enables OS credential storage. Only the desktop app has login files.
     pub fn with_abstractplay_login(mut self, path: Option<PathBuf>) -> Backend {
-        let dev = path.as_ref().map(|p| p.with_file_name("abstractplay-dev-login.json"));
-        self.abstractplay = AbstractPlay::new(SavedLogin::new(path), SavedLogin::new(dev));
+        self.abstractplay = AbstractPlay::new(path);
         self
     }
 
@@ -916,7 +914,7 @@ impl Backend {
         self.abstractplay.status()
     }
 
-    pub fn abstractplay_use_dev(&self, dev: bool) -> AbstractPlayStatus {
+    pub fn abstractplay_use_dev(&self, dev: bool) -> Result<AbstractPlayStatus, ApiError> {
         self.abstractplay.use_dev(dev)
     }
 
@@ -925,16 +923,48 @@ impl Backend {
         username: &str,
         password: &str,
         remember: bool,
+        dev: bool,
     ) -> Result<AbstractPlayStatus, ApiError> {
-        self.abstractplay.login(username, password, remember).await
+        self.abstractplay.login(username, password, remember, dev).await
+    }
+
+    pub async fn abstractplay_forget(&self, dev: bool) -> Result<AbstractPlayStatus, ApiError> {
+        self.abstractplay.forget(dev).await
     }
 
     pub async fn abstractplay_logout(&self) -> Result<(), ApiError> {
-        self.abstractplay.logout().await
+        let old = self.abstractplay.client();
+        self.abstractplay.logout().await?;
+        let handles: Vec<_> = self.sessions().values().cloned().collect();
+        for handle in handles {
+            let previous =
+                handle.watch().take_if(|w| matches!(w, Followed::Play(seat) if seat.belongs_to(&old)));
+            if let Some(mut watch) = previous {
+                emit(&handle.events, WATCH_UPDATE, watch.stop());
+            }
+        }
+        Ok(())
     }
 
     pub async fn abstractplay_lobby(&self) -> Result<AbstractPlayLobby, ApiError> {
         self.abstractplay.lobby().await
+    }
+
+    pub async fn abstractplay_archive(&self) -> Result<Vec<crate::dto::ApFinishedView>, ApiError> {
+        self.abstractplay.archive().await
+    }
+
+    pub async fn abstractplay_lobby_action(
+        &self,
+        action: &str,
+        id: &str,
+        standing: bool,
+    ) -> Result<(), ApiError> {
+        self.abstractplay
+            .client()
+            .lobby_action(action, id, standing)
+            .await
+            .map_err(crate::abstractplay::ap_error)
     }
 
     pub async fn abstractplay_record(&self, id: &str, completed: bool) -> Result<String, ApiError> {
@@ -1978,22 +2008,28 @@ impl Backend {
     /// player sits when the game is theirs; otherwise the board watches.
     /// Moves they commit are sent. The opponent's arrive when the socket
     /// says the game changed, and by a slow poll if it does not.
-    pub async fn abstractplay_play(&self, id: SessionId, game_id: &str) -> Result<(), ApiError> {
+    pub async fn abstractplay_play(
+        &self,
+        id: SessionId,
+        game_id: &str,
+        watch_only: bool,
+    ) -> Result<(), ApiError> {
         let handle = self.handle(id)?;
         let target = gameroom::Target {
             session: handle.session.clone(),
             controller: handle.controller.clone(),
             events: handle.events.clone(),
         };
-        let seat = crate::aplay::open(
-            self.abstractplay.client(),
-            game_id,
-            self.abstractplay.user_id().as_deref(),
-            self.abstractplay.username().as_deref(),
-            target,
-        )
-        .await?;
-        let old = handle.watch().replace(Followed::Play(seat));
+        let (client, user_id, name) = self.abstractplay.identity();
+        let (user_id, name) = if watch_only { (None, None) } else { (user_id, name) };
+        let seat =
+            crate::aplay::open(client.clone(), game_id, user_id.as_deref(), name.as_deref(), target).await?;
+        let mut watched = handle.watch();
+        if !self.abstractplay.client().same_session(&client) {
+            return Err(ApiError::state("Abstract Play login changed."));
+        }
+        let old = watched.replace(Followed::Play(seat));
+        drop(watched);
         drop(old);
         Ok(())
     }
@@ -2005,7 +2041,8 @@ impl Backend {
         handles
             .into_iter()
             .find(|(_, h)| {
-                h.watch().as_ref().and_then(Followed::abstract_play_id).as_deref() == Some(game_id)
+                matches!(h.watch().as_ref(), Some(Followed::Play(seat))
+                    if seat.belongs_to(&self.abstractplay.client()) && seat.game_id() == game_id && seat.view().side.is_some())
             })
             .map(|(id, _)| id)
     }
@@ -2149,16 +2186,26 @@ impl Backend {
                 .await?),
             "gameroom_logout" => ok(self.gameroom_logout().await?),
             "abstractplay_status" => ok(self.abstractplay_status()),
-            "abstractplay_use_dev" => ok(self.abstractplay_use_dev(arg(args, "dev")?)),
+            "abstractplay_use_dev" => ok(self.abstractplay_use_dev(arg(args, "dev")?)?),
+            "abstractplay_forget" => ok(self.abstractplay_forget(arg(args, "dev")?).await?),
             "abstractplay_login" => ok(self
                 .abstractplay_login(
                     &arg::<String>(args, "username")?,
                     &arg::<String>(args, "password")?,
                     arg(args, "remember")?,
+                    arg(args, "dev")?,
                 )
                 .await?),
             "abstractplay_logout" => ok(self.abstractplay_logout().await?),
             "abstractplay_lobby" => ok(self.abstractplay_lobby().await?),
+            "abstractplay_archive" => ok(self.abstractplay_archive().await?),
+            "abstractplay_lobby_action" => ok(self
+                .abstractplay_lobby_action(
+                    &arg::<String>(args, "action")?,
+                    &arg::<String>(args, "id")?,
+                    arg(args, "standing")?,
+                )
+                .await?),
             "abstractplay_record" => {
                 ok(self.abstractplay_record(&arg::<String>(args, "id")?, arg(args, "completed")?).await?)
             }
@@ -2185,7 +2232,9 @@ impl Backend {
             "abstractplay_set_game_note" => ok(self
                 .abstractplay_set_game_note(&arg::<String>(args, "id")?, &arg::<String>(args, "note")?)
                 .await?),
-            "abstractplay_play" => ok(self.abstractplay_play(sid()?, &arg::<String>(args, "id")?).await?),
+            "abstractplay_play" => ok(self
+                .abstractplay_play(sid()?, &arg::<String>(args, "id")?, arg(args, "watchOnly")?)
+                .await?),
             "abstractplay_game_session" => ok(self.abstractplay_game_session(&arg::<String>(args, "id")?)),
             "gameroom_games" => ok(self.gameroom_games().await?),
             "gameroom_last_games" => ok(self.gameroom_last_games()),

@@ -3,4 +3,4 @@
 /**
  * A live arena table.
  */
-export type ApTableView = { id: string, timeControl: string, players: Array<string>, status: string, };
+export type ApTableView = { hostId: string, inviteId: string | null, open: boolean, seats: Array<string>, variants: string, ready: boolean | null, id: string, timeControl: string, players: Array<string>, status: string, };

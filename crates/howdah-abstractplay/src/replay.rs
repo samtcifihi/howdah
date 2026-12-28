@@ -398,7 +398,7 @@ mod tests {
         )
         .unwrap();
         assert!(record.contains("[GoldRating \"1500 (50)\"]"), "{record}");
-        assert!(!record.contains("[SilverRating"), "{record}");
+        assert!(record.contains("[SilverRating \"500 (350)\"]"), "{record}");
     }
 
     #[test]

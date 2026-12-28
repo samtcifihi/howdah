@@ -933,6 +933,9 @@ impl Session {
                 .tag("GameId")
                 .filter(|_| howdah_db::source_for_site(self.tag("Site").as_deref()) == howdah_db::ARIMAA_COM),
             abstract_play_id: self.tag("GameId").filter(|_| self.is_abstract_play_site()),
+            abstract_play_dev: self.tag("Site").and_then(|s| howdah_db::site_host(&s)).is_some_and(|host| {
+                host == "dev.abstractplay.com" || host.ends_with(".dev.abstractplay.com")
+            }),
         }
     }
 

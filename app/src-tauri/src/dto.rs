@@ -1831,6 +1831,8 @@ pub struct GameInfoView {
     /// The `GameId` when `Site` is abstractplay.com or a host under it.
     /// Notes on the board use this; it is not an arimaa.com id.
     pub abstract_play_id: Option<String>,
+    /// Notes should only use the server the game was opened from.
+    pub abstract_play_dev: bool,
 }
 
 /// A part of a chat room message.
@@ -2708,6 +2710,10 @@ pub struct LibraryPageView {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct AbstractPlayStatus {
+    pub user_id: Option<String>,
+    /// A previous build saved an obfuscated token, pending migration or removal.
+    pub legacy: bool,
+    pub can_remember: bool,
     /// The name to show, while signed in.
     pub username: Option<String>,
     /// The remembered login name. The saved secret is a refresh token,
@@ -2751,6 +2757,9 @@ pub struct AbstractPlayChallengeInput {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ApPlayerView {
+    #[ts(type = "number | null")]
+    pub last_seen_ms: Option<i64>,
+    pub recent: bool,
     pub id: String,
     pub name: String,
     pub country: String,
@@ -2812,6 +2821,9 @@ pub struct ApChallengeView {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ApFinishedView {
+    pub live: bool,
+    #[ts(type = "number")]
+    pub ended_ms: i64,
     pub id: String,
     pub gold: String,
     pub silver: String,
@@ -2832,6 +2844,12 @@ pub struct ApFinishedView {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ApTableView {
+    pub host_id: String,
+    pub invite_id: Option<String>,
+    pub open: bool,
+    pub seats: Vec<String>,
+    pub variants: String,
+    pub ready: Option<bool>,
     pub id: String,
     pub time_control: String,
     pub players: Vec<String>,

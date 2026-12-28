@@ -132,8 +132,7 @@ fn is_capture_token(token: &str) -> bool {
 }
 
 fn side_to_move(game: &Value, played: &Played) -> Color {
-    // `toMove` on a full game is 0-based (`"0"` gold). The list endpoints
-    // use 1 and 2; a digit we don't know falls through to the position.
+    // `toMove` is 0-based ("0" gold), including in the lists.
     match text(game, "toMove") {
         Some("0") => Color::Gold,
         Some("1") => Color::Silver,

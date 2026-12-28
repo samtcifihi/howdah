@@ -12,13 +12,14 @@ Arimaa only. The code is `crates/howdah-abstractplay` (the HTTP client),
   and recently finished games. Players, Watch, Finished games and a
   player's page open under it. Open boards share the lobby's Open boards
   list with everything else.
-- Signing in uses Cognito's SRP login (the password is not sent to
-  Abstract Play). **Remember password** stores the refresh token in the
-  app config directory, obfuscated the same way as an arimaa.com
-  password, not encrypted. The password itself is not saved. A checkbox
-  on the login screen talks to `play.dev.abstractplay.com` instead;
-  that server keeps its own remembered login
-  (`abstractplay-dev-login.json`).
+- Sign in from the desktop app. **Remember password** saves a Cognito
+  refresh token in the OS credential store. The username or email stays
+  in the app's config directory. Production and **The dev server** have
+  separate entries. **Log out** ends the current session and preserves
+  any remembered login. **Forget saved login** removes it on the selected
+  server. The login form flags old, obfuscated files until migrated or
+  forgotten. See the [credential audit and UI changes](ABSTRACT-PLAY-REVIEW.md)
+  for the remaining OAuth requirement and migration guidance.
 - A new game can be an arena table (2+1, 5+3, 15+10, 45+15) or a
   correspondence challenge (the four presets, or `start/increment/max`
   in hours and days). Setup is Default, Endless Endgame or Free. Dicey
@@ -26,8 +27,13 @@ Arimaa only. The code is `crates/howdah-abstractplay` (the HTTP client),
   live game. Teaching games are not rated. Challenge notes are limited
   to 128 UTF-16 code units, which is what the website's `maxLength`
   counts; extra characters can be typed and are marked.
-- Open correspondence challenges, and closed ones aimed at you, can be
-  accepted or declined.
+- Accept a standing correspondence challenge, accept or decline an
+  invitation, or cancel your own challenge. Join a waiting Arena table
+  or an invitation, change readiness, and leave or cancel before launch.
+- **Players** includes offline search, invitations and private notes.
+  **Finished games** searches the Arimaa archive by player and opens
+  records by id. A player's page shows the default rating, results and
+  seat counts, current games and a filterable game history.
 - **Play**, on one of your games, sits you at it. You are the human and
   your opponent is remote. A move you commit is sent: `submit_move` for
   correspondence (with the server's move number) and `submit_arena_move`
@@ -50,10 +56,12 @@ Arimaa only. The code is `crates/howdah-abstractplay` (the HTTP client),
   the server refuses stays in the tree as a plan, and the reason is
   shown on the game's panel. Resign and the in-game chat use that same
   panel.
-- **Review**, Watch, and opening a finished game still load the record
-  and do not send moves. The record's `Site` is `play.abstractplay.com`
-  (or the dev host), and its `GoldRating` and `SilverRating` tags are
-  the numbers Abstract Play shows for the variants being played.
+- **Watch** follows the game as a spectator, even for a player seated in
+  that game. Spectators cannot send moves, ready the board, resign or
+  post chat. A signed-out spectator follows public updates by polling.
+  **Review** and opening a finished game load a static record. The record's
+  `Site` is `play.abstractplay.com` or the dev host. Its `GoldRating` and
+  `SilverRating` tags use the pool for the variants being played.
 - Clocks show the time the server last reported, counted down locally.
   Abstract Play's increment is applied on the next poll, not here.
   Dicey moves and a free setup are judged by the server: Howdah may
@@ -68,7 +76,9 @@ Arimaa only. The code is `crates/howdah-abstractplay` (the HTTP client),
   for the default variants. A player who is not online gets the same
   number, on the Players list and on their page. A variant that is
   never rated is replaced by the default of its group, so Free Setup
-  with Dicey moves shows the Standard Setup Dicey rating. The file is
+  with Dicey moves shows the Standard Setup Dicey rating. A player
+  missing from an otherwise available pool gets AP's initial display
+  of `500 (350)` from 1200 minus twice 350. The file is
   cached for twelve hours; if it cannot be fetched the lists still
   load, sorted by name.
 - A player's private note (2000 UTF-8 bytes, no HTML) can be read and
@@ -86,8 +96,9 @@ Arimaa only. The code is `crates/howdah-abstractplay` (the HTTP client),
 
 - Arena color choice is not sent: Abstract Play seats a live table
   itself.
-- A game opened with Review or Watch does not follow new moves. Play
-  does.
+- The requested browser OAuth flow needs an AP-approved desktop client
+  and callback. Desktop login currently uses Cognito's direct SRP flow.
+  Extra sign-in steps such as MFA challenges are unsupported.
 
 ## The server
 
@@ -111,6 +122,5 @@ Arimaa only. The code is `crates/howdah-abstractplay` (the HTTP client),
   `arena_table` message for Arimaa is a reason to call `get_game`
   again. `watchGames` is what keeps an arena table from being abandoned.
   The id token is refreshed in memory when it is close to expiry; the
-  refresh token is still written to disk only when the login is
-  remembered.
+  native credential store keeps the refresh token only when requested.
 - Tests use saved responses. Nothing in CI calls Abstract Play.

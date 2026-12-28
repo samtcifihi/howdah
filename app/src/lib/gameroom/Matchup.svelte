@@ -12,6 +12,7 @@
     silverId?: string | null;
     /** Shown for a missing player. */
     empty?: string;
+    onPlayer?: (player: { id: string; name: string }) => void;
   }
   let {
     gold,
@@ -21,13 +22,16 @@
     goldId = null,
     silverId = null,
     empty = '?',
+    onPlayer,
   }: Props = $props();
 </script>
 
 {#snippet player(name: string | null, id: string | null)}
   {#if name && id}
-    <button class="link name player" onclick={() => showPlayerPage({ id, username: name })} title="{name}'s page"
-      >{name}</button
+    <button
+      class="link name player"
+      onclick={() => (onPlayer ? onPlayer({ id, name }) : showPlayerPage({ id, username: name }))}
+      title="{name}'s page">{name}</button
     >
   {:else}
     <span class="name">{name ?? empty}</span>

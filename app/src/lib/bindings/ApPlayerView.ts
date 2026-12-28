@@ -3,7 +3,7 @@
 /**
  * One player on the abstractplay.com lists.
  */
-export type ApPlayerView = { id: string, name: string, country: string, 
+export type ApPlayerView = { lastSeenMs: number | null, recent: boolean, id: string, name: string, country: string, 
 /**
  * The default-variants rating Abstract Play shows: the conservative
  * Glicko (rating − 2×RD), rounded.
