@@ -61,8 +61,9 @@ Arimaa only. The code is `crates/howdah-abstractplay` (the HTTP client),
   that button is not shown.
 - Ratings come from Abstract Play's daily statistics
   (`https://records.abstractplay.com/_summary-ratings.json`), which the
-  production and dev servers share. The number shown is the conservative
-  Glicko, `rating − 2×RD`, rounded, with the rounded deviation in
+  production and dev servers share. The rows are `ratings.highest` in
+  that file. The number shown is the conservative Glicko,
+  `rating − 2×RD`, rounded, with the rounded deviation in
   parentheses (`1432 (53)`). Online players are sorted by that number
   for the default variants. A variant that is never rated is replaced
   by the default of its group, so Free Setup with Dicey moves shows the

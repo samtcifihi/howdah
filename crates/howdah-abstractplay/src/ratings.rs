@@ -64,11 +64,12 @@ pub struct Ratings {
 }
 
 impl Ratings {
-    /// Reads `highest`. Rows for other games are ignored. A missing
-    /// `ratingLow` is `rating − 2×rd`. Rounding matches `Math.round` for
-    /// the positive numbers these ratings are.
+    /// Reads `highest`, or `ratings.highest` when the daily file still has
+    /// its `generated` and `tier` wrapper. Rows for other games are ignored.
+    /// A missing `ratingLow` is `rating − 2×rd`. Rounding matches `Math.round`
+    /// for the positive numbers these ratings are.
     pub fn parse(value: &Value) -> Ratings {
-        let Some(rows) = value.get("highest").and_then(Value::as_array) else {
+        let Some(rows) = highest_rows(value) else {
             return Ratings::default();
         };
         let mut by_user = HashMap::new();
@@ -149,6 +150,13 @@ impl Ratings {
             fill_seat(self, &mut game.silver, &game.variants, &names);
         }
     }
+}
+
+fn highest_rows(value: &Value) -> Option<&Vec<Value>> {
+    value
+        .get("highest")
+        .or_else(|| value.get("ratings").and_then(|ratings| ratings.get("highest")))
+        .and_then(Value::as_array)
 }
 
 fn fill_seat(ratings: &Ratings, seat: &mut Seat, variants: &[String], by_name: &HashMap<String, String>) {
@@ -269,5 +277,23 @@ mod tests {
         // The finished row has no ids; the name still finds the player.
         assert_eq!(snap.recent[0].gold_rating.as_deref(), Some("1510 (20)"));
         assert!(book.known());
+    }
+
+    #[test]
+    fn the_daily_file_wraps_the_list() {
+        let row = json!({
+            "user": "u1",
+            "game": "arimaa (#setup)",
+            "glicko": { "rating": 1600.0, "rd": 30.0, "ratingLow": 1540.0 }
+        });
+        let bare = Ratings::parse(&json!({ "highest": [row.clone()] }));
+        let wrapped = Ratings::parse(&json!({
+            "generated": "2026-12-27T06:06:05.639Z",
+            "tier": "ratings",
+            "ratings": { "highest": [row] }
+        }));
+        assert_eq!(bare.text_for("u1", &[]), wrapped.text_for("u1", &[]));
+        assert!(wrapped.known());
+        assert!(!Ratings::parse(&json!({ "tier": "ratings", "ratings": {} })).known());
     }
 }
