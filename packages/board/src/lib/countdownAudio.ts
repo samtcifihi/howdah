@@ -72,7 +72,7 @@ export function countdownWordsOverlap(
   return pendingAt.some((when) => when <= now + horizonS);
 }
 
-function silentBuffer(ctx: AudioContext): AudioBuffer {
+function silentBuffer(ctx: BaseAudioContext): AudioBuffer {
   if (!silent || silent.sampleRate !== ctx.sampleRate) {
     silent = ctx.createBuffer(1, Math.max(1, Math.ceil(ctx.sampleRate * MARK_S)), ctx.sampleRate);
   }
