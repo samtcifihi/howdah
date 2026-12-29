@@ -6,6 +6,13 @@ It does not certify the live service, an installed OS keychain or third-party de
 
 ## Credential audit
 
+**2026-12-28 follow-up:** AP's API Gateway response can contain a Lambda
+result with its own `statusCode` and a JSON string in `body`. The initial
+account confirmation missed that wrapper and rejected valid logins. The
+shared HTTP parser now extracts the RPC payload and honors both status
+codes before account confirmation or any other operation. The account
+ID must still match the Cognito subject.
+
 **The most consequential local issue was the remembered login.** The old client
 wrote a reversibly obfuscated Cognito refresh token to a configuration file.
 Someone able to read a copy could potentially renew the session without the

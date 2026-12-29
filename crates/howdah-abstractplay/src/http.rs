@@ -555,10 +555,7 @@ impl Client {
         // can use it or the app can remember it.
         let profile =
             self.post(&self.auth_url, "me_profile", json!({}), Some(tokens.id_token.clone())).await?;
-        let subject = profile["id"]
-            .as_str()
-            .filter(|id| !id.is_empty() && Some(*id) == tokens.user_id.as_deref())
-            .ok_or_else(|| Error::Api("Abstract Play could not confirm this account.".into()))?;
+        let subject = confirm_profile(&profile, tokens.user_id.as_deref())?;
         let name = find_name(&profile).unwrap_or(tokens.username);
         *self.credentials.lock().await = Some(Credentials {
             subject: subject.into(),
@@ -592,23 +589,52 @@ impl Client {
         let response = request.send().await.map_err(|e| Error::Network(e.to_string()))?;
         let status = response.status();
         let text = response.text().await.map_err(|e| Error::Network(e.to_string()))?;
-        let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-        if !status.is_success() || lone_message_error(&value) {
-            // Never forward an arbitrary HTML/proxy response or an echoed JWT.
-            let message = value
-                .get("message")
-                .and_then(Value::as_str)
-                .filter(|s| {
-                    s.len() <= 512
-                        && bearer.as_deref().is_none_or(|token| !s.contains(token))
-                        && !s.contains("eyJ")
-                        && !s.to_lowercase().contains("bearer ")
-                })
-                .unwrap_or("Abstract Play could not complete the request.");
-            return Err(Error::Api(message.to_owned()));
-        }
-        Ok(value)
+        rpc_response(status, &text, bearer.as_deref())
     }
+}
+
+/// The authenticated route uses API Gateway's non-proxy Lambda integration.
+/// AP can send its own statusCode and a JSON-encoded body inside the response.
+/// Check both statuses. Public queries can return direct JSON.
+fn rpc_response(status: reqwest::StatusCode, text: &str, bearer: Option<&str>) -> Result<Value, Error> {
+    let invalid = || Error::Api("Abstract Play returned an invalid response.".into());
+    let value: Value = serde_json::from_str(text).map_err(|_| invalid())?;
+    let (ok, body) = if let Some(code) = value.get("statusCode") {
+        let code = code.as_u64().filter(|code| (100..=599).contains(code)).ok_or_else(invalid)?;
+        let body = match value.get("body").ok_or_else(invalid)? {
+            Value::String(encoded) => serde_json::from_str(encoded).map_err(|_| invalid())?,
+            decoded => decoded.clone(),
+        };
+        ((200..300).contains(&code), body)
+    } else {
+        (!lone_message_error(&value), value)
+    };
+    if !status.is_success() || !ok {
+        // Never forward an arbitrary HTML/proxy response or an echoed JWT.
+        let message = body
+            .get("message")
+            .and_then(Value::as_str)
+            .filter(|s| {
+                s.len() <= 512
+                    && bearer.is_none_or(|token| !s.contains(token))
+                    && !s.contains("eyJ")
+                    && !s.to_lowercase().contains("bearer ")
+            })
+            .unwrap_or("Abstract Play could not complete the request.");
+        return Err(Error::Api(message.to_owned()));
+    }
+    Ok(body)
+}
+
+fn confirm_profile<'a>(profile: &'a Value, expected: Option<&str>) -> Result<&'a str, Error> {
+    let subject = profile["id"]
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .ok_or_else(|| Error::Api("Abstract Play did not return an account profile.".into()))?;
+    if Some(subject) != expected {
+        return Err(Error::Api("The Abstract Play profile does not match the Cognito account.".into()));
+    }
+    Ok(subject)
 }
 
 /// The signed-in player's rows on the homepage.
@@ -690,6 +716,60 @@ fn find_name(value: &Value) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // AP's frontend parses this Lambda result before reading profile data.
+    fn envelope(code: u16, body: Value) -> String {
+        json!({"statusCode": code, "body": body.to_string(), "headers": {"content-type": "application/json"}})
+            .to_string()
+    }
+
+    #[test]
+    fn a_wrapped_profile_confirms_only_the_expected_cognito_subject() {
+        let payload = json!({"id": "ada-id", "name": "Ada", "activeGames": []});
+        for raw in [envelope(200, payload.clone()), payload.to_string()] {
+            let profile = rpc_response(reqwest::StatusCode::OK, &raw, Some("fake-token")).unwrap();
+            assert_eq!(confirm_profile(&profile, Some("ada-id")).unwrap(), "ada-id");
+            assert_eq!(find_name(&profile).as_deref(), Some("Ada"));
+            assert!(confirm_profile(&profile, Some("different-id")).is_err());
+            assert!(confirm_profile(&profile, None).is_err());
+        }
+        let empty = rpc_response(reqwest::StatusCode::OK, &envelope(200, json!({})), None).unwrap();
+        assert!(confirm_profile(&empty, Some("ada-id")).is_err());
+    }
+
+    #[test]
+    fn wrapped_rpc_lists_and_writes_are_unwrapped() {
+        for payload in [
+            json!([{"id":"a","name":"Ada"}]),
+            json!({"games": [], "challengesReceived": []}),
+            json!({"message": "Successfully added challenge"}),
+        ] {
+            let result = rpc_response(reqwest::StatusCode::OK, &envelope(200, payload.clone()), None);
+            assert_eq!(result.unwrap(), payload);
+        }
+    }
+
+    #[test]
+    fn rpc_errors_check_both_statuses_and_never_expose_credentials() {
+        use reqwest::StatusCode;
+        let failure = envelope(400, json!({"message":"Not your turn"}));
+        assert_eq!(rpc_response(StatusCode::OK, &failure, None).unwrap_err().to_string(), "Not your turn");
+        let misleading = envelope(500, json!({"message":"Successfully added challenge"}));
+        assert!(rpc_response(StatusCode::OK, &misleading, None).is_err());
+        let success = envelope(200, json!({"id":"ada-id"}));
+        assert!(rpc_response(StatusCode::FORBIDDEN, &success, None).is_err());
+        let echoed = envelope(401, json!({"message":"Invalid credential: fake-token"}));
+        let error = rpc_response(StatusCode::OK, &echoed, Some("fake-token")).unwrap_err();
+        assert!(!error.to_string().contains("fake-token"));
+        for malformed in [
+            "not json",
+            r#"{"statusCode":200,"body":"not json"}"#,
+            r#"{"statusCode":"200","body":"{}"}"#,
+            r#"{"statusCode":200}"#,
+        ] {
+            assert!(rpc_response(StatusCode::OK, malformed, None).is_err());
+        }
+    }
 
     #[test]
     fn dashboard_distinguishes_direct_and_standing_offers_and_zero_based_turns() {
