@@ -35,16 +35,6 @@
 <form class="card login" onsubmit={login} aria-labelledby="ap-login-title">
   <h2 id="ap-login-title">Log in to Abstract Play</h2>
   <p class="hint">Playing and accepting challenges need an Abstract Play account. The lists below do not.</p>
-  <label class="check">
-    <input
-      type="checkbox"
-      checked={abstractplay.dev}
-      disabled={abstractplay.busy}
-      onchange={(e) => void abstractplay.setDev(e.currentTarget.checked)}
-    />
-    The dev server
-  </label>
-  <p class="hint small">play.dev.abstractplay.com. A remembered login here is kept apart from the main server.</p>
   <label for="ap-user">Username or email</label>
   <!-- svelte-ignore a11y_autofocus -->
   <input id="ap-user" bind:value={username} autocomplete="username" autofocus={!username} />
@@ -80,7 +70,18 @@
     >
   {/if}
   {#if abstractplay.error}<p class="error" role="alert">{abstractplay.error}</p>{/if}
-  <button class="primary" type="submit" disabled={abstractplay.busy || !username.trim() || (!password && !usesSaved)}>
+  <label class="check">
+    <input
+      type="checkbox"
+      checked={abstractplay.dev}
+      disabled={abstractplay.busy}
+      onchange={(e) => void abstractplay.setDev(e.currentTarget.checked)}
+    />
+    The dev server
+  </label>
+  <p class="hint small">play.dev.abstractplay.com. A remembered login here is kept apart from the main server.</p>
+
+    <button class="primary" type="submit" disabled={abstractplay.busy || !username.trim() || (!password && !usesSaved)}>
     {abstractplay.busy ? 'Logging in…' : 'Log in'}
   </button>
 </form>
