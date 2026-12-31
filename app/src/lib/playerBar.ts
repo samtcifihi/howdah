@@ -12,7 +12,16 @@ export function barProps(view: SessionView, side: Color) {
     engine: player?.kind === 'engine',
     // The live clock, or the clocks after the shown move once the game is over.
     clock: view.shownClock,
-    toMove: view.result == null && view.position.sideToMove === side,
+    // Assume a sent (outgoing) move succeeded for presentation: if we're
+    // still showing the pre-move live node, flip the side to move.
+    toMove: (() => {
+      if (view.result != null) return false;
+      let stm = view.position.sideToMove;
+      if (view.sent != null && view.cursor !== view.sent && view.live === view.cursor) {
+        stm = stm === 'gold' ? 'silver' : 'gold';
+      }
+      return stm === side;
+    })(),
     thinking: view.thinking === side,
     captured: view.captured[side === 'gold' ? 'silver' : 'gold'],
     traded: view.captured[side],
