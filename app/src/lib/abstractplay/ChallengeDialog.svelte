@@ -357,6 +357,8 @@
     border-radius: 6px;
     overflow: hidden;
     font-size: 13px;
+    justify-self: start;
+    width: fit-content;
   }
   .segmented label {
     padding: 4px 10px;
