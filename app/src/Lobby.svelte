@@ -83,7 +83,7 @@
   import { tourney } from './lib/tourney.svelte';
   import { update } from './lib/update.svelte';
   import { followBaseUpdates } from './lib/baseUpdate.svelte';
-  import { matchGoesOn } from './lib/windowList';
+  import { warnOnClose } from './lib/windowList';
   import { focusGameWindow, inTauri, openBoard, openWindowFor, showBoard, type HandOff } from './lib/windows';
   import { watchWindowFocus } from './lib/windowFocus';
   import './lobby.css';
@@ -513,10 +513,12 @@
   /** Why closing the main window needs asking: docked boards with a match
    * or an arimaa.com game going on, which closing (and quitting) ends. */
   function closeWarning(): string | null {
-    const playing = games.docked.filter((id) => games.views[id] && matchGoesOn(games.views[id].view));
+    const playing = games.docked.filter(
+      (id) => games.views[id] && warnOnClose(games.views[id].view, games.watches[id]),
+    );
     if (playing.length === 0) return null;
     const one = playing.length === 1;
-    return `${one ? 'A board' : `${playing.length} boards`} here ${one ? 'has' : 'have'} a match or an arimaa.com game going on. Quitting Howdah stops ${one ? 'it' : 'them'} (an arimaa.com game goes on there, with your clock running).`;
+    return `${one ? 'A board' : `${playing.length} boards`} here ${one ? 'has' : 'have'} a game in progress. Quitting stops local matches. Online games continue with your clock running.`;
   }
 
   /** In Tauri: asks before Howdah quits with docked boards still playing:
@@ -607,6 +609,38 @@
       stopFrames();
       stopFocus();
       unlisteners.forEach((u) => void u.then((f) => f()));
+    };
+  });
+
+  // AP does not push a new table to the invitee's socket. Check only
+  // the table index while this cue is enabled, including on other tabs.
+  $effect(() => {
+    if (!abstractplay.userId || !settings.eventInvited) return;
+    void abstractplay.dev;
+    const seen = new Set<string>();
+    let initial = true;
+    let gone = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function check() {
+      try {
+        const ids = await api.abstractPlayInvitations();
+        if (gone) return;
+        for (const id of ids) {
+          if (!initial && !seen.has(id) && !(lobbyFocused && selected === 'abstractplay')) {
+            requestDeferred('invited-to-a-game');
+          }
+          seen.add(id);
+        }
+        initial = false;
+      } catch {
+        // A failed poll doesn't turn the next snapshot into fresh invitations.
+      }
+      if (!gone) timer = setTimeout(check, 15_000);
+    }
+    void check();
+    return () => {
+      gone = true;
+      clearTimeout(timer);
     };
   });
 

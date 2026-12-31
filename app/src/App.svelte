@@ -13,6 +13,7 @@
   import type { EngineSpec } from './lib/bindings/EngineSpec';
   import type { MatchSpec } from './lib/bindings/MatchSpec';
   import type { SessionView } from './lib/bindings/SessionView';
+  import type { PieceKind } from './lib/bindings/PieceKind';
   import type { Square } from './lib/bindings/Square';
   import type { TestView } from './lib/bindings/TestView';
   import Board from '@howdah/board/board/Board.svelte';
@@ -30,6 +31,7 @@
     type Perspective,
   } from '@howdah/board/geometry';
   import { ticksFor } from './lib/clockTicks';
+  import { liveResult, warnOnClose } from './lib/windowList';
   import { userCountdownSide } from './lib/countdownSide';
   import {
     matchKey as cueMatchKey,
@@ -256,15 +258,14 @@
 
   function toMatch(v: SessionView): CueMatch | null {
     if (!v.players) return null;
-    const liveResult =
-      v.live == null ? null : v.live === v.cursor ? v.result : (v.tree.find((n) => n.id === v.live)?.result ?? null);
+    const result = liveResult(v);
     return {
       gold: v.players.gold.name,
       silver: v.players.silver.name,
       goldHuman: v.players.gold.kind === 'human',
       silverHuman: v.players.silver.kind === 'human',
-      live: v.live != null && liveResult == null,
-      over: liveResult != null,
+      live: v.live != null && result == null,
+      over: result != null,
       liveMove: v.liveMove,
       puzzle: v.puzzle != null,
       retro: v.retro != null,
@@ -450,7 +451,7 @@
   $effect(() => {
     const voice = findVoicepack(settings.audioCountdownVoice);
     const clock = view?.clock ?? null;
-    const result = view?.result ?? null;
+    const result = view ? liveResult(view) : null;
     const timeout = result?.reason === 'timeout';
     // A clock worked out for a move already played, or a game that ended
     // some other way than timing out, isn't counted.
@@ -462,7 +463,7 @@
       clock?.running ?? null,
       blocked,
     );
-    const key = side && clock?.running === side ? `${view?.phase}|${view?.ply}|${side}` : null;
+    const key = side && clock?.running === side ? `${view?.live ?? view?.ply}|${side}` : null;
     // A new turn (or the turn ending) is not the move that was just sent.
     let held = countdownHeld;
     if (key !== countdownHoldKey) {
@@ -811,6 +812,7 @@
     return v.players[toMove].kind === 'human' && v.players[other].kind !== 'human';
   }
 
+  let freePiece = $state<PieceKind | null>('rabbit');
   const interactive = $derived(view != null && view.phase !== 'over' && view.canInput);
   const hasEngine = $derived(
     view?.players != null && (view.players.gold.kind === 'engine' || view.players.silver.kind === 'engine'),
@@ -859,11 +861,11 @@
   /** Why closing the window should ask first: it would leave the user's
    * game on arimaa.com, or stop a match (watching a game doesn't count). */
   const closeWarning = $derived.by((): { reason: string; confirm: string } | null => {
-    if (!view?.players || !matchOn) return null;
+    if (!view?.players || !warnOnClose(view, watch)) return null;
     const remote = [view.players.gold, view.players.silver].filter((p) => p.kind === 'remote').length;
     if (remote === 1) {
       return {
-        reason: `You're playing a game on arimaa.com. Closing the ${isDocked ? 'board' : 'window'} leaves it; the game goes on there with your clock running.`,
+        reason: `You're playing a game on ${view.gameInfo.abstractPlayId ? 'abstractplay.com' : 'arimaa.com'}. Closing the ${isDocked ? 'board' : 'window'} leaves the game running on the server.`,
         confirm: 'Leave game and close',
       };
     }
@@ -1056,7 +1058,7 @@
     };
     if (view.phase === 'setup') {
       const color = view.position.sideToMove;
-      const key = setupKey(view.position.pieces, color);
+      const key = view.gameInfo.freeSetup ? null : setupKey(view.position.pieces, color);
       run(api.commitSetup()).then((ok) => {
         if (ok && key) rememberSetup(color, key);
         else if (!ok) refused();
@@ -1334,6 +1336,11 @@
             {theme}
             {perspective}
             {interactive}
+            onSquareDown={(square, button) => {
+              if (!interactive || !view?.gameInfo.freeSetup || view.phase !== 'setup' || button !== 0) return false;
+              void run(api.freeSetupPlace(square, freePiece));
+              return true;
+            }}
             pushPending={view?.turn?.pushPending ?? null}
             lastMove={lastMoveShown}
             {pvMove}
@@ -1368,6 +1375,7 @@
           {#if turnActive}
             <TurnActions
               {view}
+              bind:freePiece
               onCommit={commit}
               onUndo={() => run(api.undoStep())}
               onCancel={() => run(api.cancelTurn())}

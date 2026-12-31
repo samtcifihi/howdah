@@ -36,4 +36,12 @@ abstractPlayId: string | null,
 /**
  * Notes should only use the server the game was opened from.
  */
-abstractPlayDev: boolean, };
+abstractPlayDev: boolean, 
+/**
+ * Free placement instead of the two standard home ranks.
+ */
+freeSetup: boolean, 
+/**
+ * Server allowance on the current live turn, if restricted.
+ */
+stepLimit: number | null, };

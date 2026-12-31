@@ -24,13 +24,13 @@
 </script>
 
 <dialog bind:this={dialog} onclose={onClose} aria-labelledby="ap-discord-title">
-  <h2 id="ap-discord-title">Abstract Play chat</h2>
-  <p>Abstract Play's chat is its Discord server, not a room inside Howdah.</p>
+  <h2 id="ap-discord-title">Abstract Play Discord</h2>
+  <p>This link opens the Abstract Play Discord in your browser. It stays valid if the invitation changes.</p>
   <p class="url">{abstractplay.discordUrl}</p>
   <div class="buttons">
     <span class="spacer"></span>
     <button type="button" onclick={() => dialog.close()}>Cancel</button>
-    <button type="button" onclick={copy}>{copied ? 'Copied' : 'Copy link'}</button>
+    <button type="button" onclick={copy}>{copied ? 'Copied' : 'Copy Link'}</button>
     <button class="primary" type="button" onclick={open}>Open Discord</button>
   </div>
 </dialog>

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { PlayerKind } from './bindings/PlayerKind';
 import type { SessionView } from './bindings/SessionView';
 import type { WatchView } from './bindings/WatchView';
-import { boardTitle, gameTitle, testGameLabel, waitsOnUser } from './windowList';
+import { boardTitle, gameTitle, testGameLabel, waitsOnUser, warnOnClose } from './windowList';
 
 function match(gold: PlayerKind, silver: PlayerKind, livePly: number, extra: Partial<SessionView> = {}): SessionView {
   return {
@@ -17,6 +17,17 @@ function match(gold: PlayerKind, silver: PlayerKind, livePly: number, extra: Par
     ...extra,
   } as unknown as SessionView;
 }
+
+it('asks before closing live seats and local matches but skips AP correspondence and spectators', () => {
+  const gameInfo = { abstractPlayId: '123' } as SessionView['gameInfo'];
+  const postal = { postal: true } as WatchView;
+  const live = { postal: false } as WatchView;
+  const player = match('human', 'remote', 2, { gameInfo });
+  expect(warnOnClose(player, postal)).toBe(false);
+  expect(warnOnClose(player, live)).toBe(true);
+  expect(warnOnClose(match('remote', 'remote', 2, { gameInfo }), live)).toBe(false);
+  expect(warnOnClose(match('human', 'engine', 2, { gameInfo: { ...gameInfo, abstractPlayId: null } }))).toBe(true);
+});
 
 describe('waitsOnUser', () => {
   it('is the human side to move against an engine or a remote player', () => {

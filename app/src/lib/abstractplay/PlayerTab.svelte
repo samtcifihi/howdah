@@ -58,7 +58,12 @@
         </p>
       {/if}
       <div class="facts">
-        <span><strong>{ratingLabel(player?.rating, player?.rd) || '—'}</strong>Rating</span>
+        <span
+          ><strong
+            >{ratingLabel(player?.rating, player?.rd) ||
+              (ap.lobby ? (ap.lobby.ratingsKnown ? '500 (350)' : 'Unavailable') : '—')}</strong
+          >Rating</span
+        >
         {#each results as value (value)}
           <span
             ><strong>{record.filter((r) => r.result === value).length}</strong>{value === 'Loss'
@@ -68,7 +73,7 @@
         {/each}
       </div>
       <p class="hint">
-        Default setup rating · {ap.archive ? 'Archived games' : 'Recent games only'}{#if record.length}
+        Default rating from daily statistics · {ap.archive ? 'Archived games' : 'Recent games only'}{#if record.length}
           · {asGold} as Gold · {record.length - asGold} as Silver{/if}
       </p>
     </section>

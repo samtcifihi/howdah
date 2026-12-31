@@ -21,6 +21,10 @@ export interface ListedWindow {
 }
 
 function kind(v: SessionView, watch: WatchView | undefined): string {
+  if (watch && v.gameInfo.abstractPlayId) {
+    const site = v.gameInfo.abstractPlayDev ? 'play.dev.abstractplay.com' : 'abstractplay.com';
+    return `${!watch.side ? 'Watching' : watch.postal ? 'Correspondence game' : 'Playing'} on ${site}`;
+  }
   if (watch)
     return watch.side != null
       ? watch.postal

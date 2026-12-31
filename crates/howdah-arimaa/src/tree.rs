@@ -309,6 +309,7 @@ impl Node {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GameTree {
+    free_setup: bool,
     /// Arena of nodes; a deleted node leaves `None`, so ids stay stable.
     nodes: Vec<Option<Node>>,
     /// Whether a player left with only third repetitions loses (see
@@ -366,6 +367,7 @@ impl GameTree {
                 annotation: Annotation::default(),
             })],
             repetition_immobilization: true,
+            free_setup: false,
             old_rules: false,
             start,
         }
@@ -508,13 +510,39 @@ impl GameTree {
         id
     }
 
+    /// Select the setup rule before placing the first piece.
+    pub fn enable_free_setup(&mut self) {
+        if self.start == 0 && self.len() == 1 {
+            self.free_setup = true;
+        }
+    }
+
+    pub fn free_setup(&self) -> bool {
+        self.free_setup
+    }
+
+    fn place(&self, position: &Position, pieces: &[Placement]) -> Result<Position, GameError> {
+        Ok(if self.free_setup {
+            crate::setup::apply_free_setup(position, pieces)?
+        } else {
+            apply_setup(position, pieces)?
+        })
+    }
+
     pub fn add_setup(&mut self, parent: NodeId, placements: Vec<Placement>) -> Result<NodeId, GameError> {
         let node = self.check_can_move(parent)?;
         if !Game::is_setup_ply(self.start + node.ply) {
             return Err(GameError::ExpectedTurn);
         }
-        let next = apply_setup(&node.position, &placements)?;
-        Ok(self.add_child(parent, Move::Setup(placements), next, None))
+        let next = self.place(&node.position, &placements)?;
+        // Free setup activates traps after Silver places, which can
+        // immediately eliminate a side or leave Gold immobilized.
+        let result = if self.free_setup && next.side_to_move() == Color::Gold {
+            outcome_after_turn(&next, Color::Silver)
+        } else {
+            None
+        };
+        Ok(self.add_child(parent, Move::Setup(placements), next, result))
     }
 
     /// Adds a pass from `parent`: the same pieces with the other side to
@@ -657,7 +685,7 @@ impl GameTree {
                 if !Game::is_setup_ply(self.start + node.ply) {
                     return Err(GameError::ExpectedTurn);
                 }
-                Ok(apply_setup(&node.position, &p)?)
+                self.place(&node.position, &p)
             }
             MoveBody::Steps(steps) => Ok(build_turn(self.begin_turn(parent)?, &steps)?.end),
         }
@@ -807,7 +835,10 @@ impl GameTree {
     /// this tree has stays as it is. Returns how many nodes and parts
     /// were added; trees from different starts aren't joined (0).
     pub fn join(&mut self, other: &GameTree) -> usize {
-        if self.start != other.start || self[Self::ROOT].position != other[Self::ROOT].position {
+        if self.free_setup != other.free_setup
+            || self.start != other.start
+            || self[Self::ROOT].position != other[Self::ROOT].position
+        {
             return 0;
         }
         let mut added = 0;

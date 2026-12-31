@@ -16,7 +16,9 @@
 <div class="screen">
   <header>
     <h1>abstractplay.com{title ? ` · ${title}` : ''}</h1>
-    {#if abstractplay.dev}<span class="dev">Dev server</span>{/if}
+    <span class:dev={abstractplay.dev} class="server"
+      >{abstractplay.dev ? 'play.dev.abstractplay.com' : 'play.abstractplay.com'}</span
+    >
     <span class="spacer"></span>
     {#if abstractplay.user}
       <span class="who">Logged in as <strong>{abstractplay.user}</strong></span>
@@ -88,6 +90,10 @@
     overflow-wrap: anywhere;
     margin: 0;
     font-size: 20px;
+  }
+  .server {
+    font-size: 12px;
+    color: var(--muted);
   }
   .dev {
     font-size: 12px;

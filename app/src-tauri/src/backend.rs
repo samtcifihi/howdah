@@ -609,6 +609,15 @@ impl Backend {
         self.mutate(id, |s| s.setup_swap(a, b))
     }
 
+    pub fn free_setup_place(
+        &self,
+        id: SessionId,
+        square: Square,
+        kind: Option<howdah_arimaa::PieceKind>,
+    ) -> Result<(), ApiError> {
+        self.mutate(id, |s| s.free_setup_place(square, kind).map(|_| Vec::new()))
+    }
+
     pub fn setup_set(&self, id: SessionId, key: &str) -> Result<(), ApiError> {
         let handle = self.handle(id)?;
         {
@@ -946,8 +955,14 @@ impl Backend {
         Ok(())
     }
 
-    pub async fn abstractplay_lobby(&self) -> Result<AbstractPlayLobby, ApiError> {
-        self.abstractplay.lobby().await
+    pub async fn abstractplay_lobby(&self, refresh: bool) -> Result<AbstractPlayLobby, ApiError> {
+        self.abstractplay.lobby(refresh).await
+    }
+
+    pub async fn abstractplay_invitations(&self) -> Result<Vec<String>, ApiError> {
+        let (client, user, _) = self.abstractplay.identity();
+        let Some(me) = user else { return Ok(Vec::new()) };
+        client.arena_invitations(&me).await.map_err(crate::abstractplay::ap_error)
     }
 
     pub async fn abstractplay_archive(&self) -> Result<Vec<crate::dto::ApFinishedView>, ApiError> {
@@ -979,20 +994,42 @@ impl Backend {
         self.abstractplay.respond(id, standing, accept).await
     }
 
-    pub async fn abstractplay_player_note(&self, subject_id: &str) -> Result<String, ApiError> {
-        self.abstractplay.player_note(subject_id).await
+    pub async fn abstractplay_player_note(
+        &self,
+        dev: bool,
+        user_id: &str,
+        subject_id: &str,
+    ) -> Result<String, ApiError> {
+        self.abstractplay.player_note(dev, user_id, subject_id).await
     }
 
-    pub async fn abstractplay_set_player_note(&self, subject_id: &str, note: &str) -> Result<(), ApiError> {
-        self.abstractplay.set_player_note(subject_id, note).await
+    pub async fn abstractplay_set_player_note(
+        &self,
+        dev: bool,
+        user_id: &str,
+        subject_id: &str,
+        note: &str,
+    ) -> Result<(), ApiError> {
+        self.abstractplay.set_player_note(dev, user_id, subject_id, note).await
     }
 
-    pub async fn abstractplay_game_notes(&self, id: &str) -> Result<ApGameNotes, ApiError> {
-        self.abstractplay.game_notes(id).await
+    pub async fn abstractplay_game_notes(
+        &self,
+        dev: bool,
+        user_id: &str,
+        id: &str,
+    ) -> Result<ApGameNotes, ApiError> {
+        self.abstractplay.game_notes(dev, user_id, id).await
     }
 
-    pub async fn abstractplay_set_game_note(&self, id: &str, note: &str) -> Result<(), ApiError> {
-        self.abstractplay.set_game_note(id, note).await
+    pub async fn abstractplay_set_game_note(
+        &self,
+        dev: bool,
+        user_id: &str,
+        id: &str,
+        note: &str,
+    ) -> Result<(), ApiError> {
+        self.abstractplay.set_game_note(dev, user_id, id, note).await
     }
 
     /// Logs in to arimaa.com. An empty password uses the saved one; with
@@ -2119,6 +2156,9 @@ impl Backend {
                 ok(self.set_analysis_source(sid()?, arg(args, "source")?, arg(args, "engine")?)?)
             }
             "setup_swap" => ok(self.setup_swap(sid()?, arg(args, "a")?, arg(args, "b")?)?),
+            "free_setup_place" => {
+                ok(self.free_setup_place(sid()?, arg(args, "square")?, arg(args, "kind")?)?)
+            }
             "setup_set" => ok(self.setup_set(sid()?, &arg::<String>(args, "key")?)?),
             "commit_setup" => ok(self.commit_setup(sid()?)?),
             "start_match" => ok(self.start_match(sid()?, &arg(args, "spec")?)?),
@@ -2197,7 +2237,8 @@ impl Backend {
                 )
                 .await?),
             "abstractplay_logout" => ok(self.abstractplay_logout().await?),
-            "abstractplay_lobby" => ok(self.abstractplay_lobby().await?),
+            "abstractplay_lobby" => ok(self.abstractplay_lobby(arg(args, "refresh")?).await?),
+            "abstractplay_invitations" => ok(self.abstractplay_invitations().await?),
             "abstractplay_archive" => ok(self.abstractplay_archive().await?),
             "abstractplay_lobby_action" => ok(self
                 .abstractplay_lobby_action(
@@ -2217,20 +2258,35 @@ impl Backend {
                     arg(args, "accept")?,
                 )
                 .await?),
-            "abstractplay_player_note" => {
-                ok(self.abstractplay_player_note(&arg::<String>(args, "subjectId")?).await?)
-            }
+            "abstractplay_player_note" => ok(self
+                .abstractplay_player_note(
+                    arg(args, "dev")?,
+                    &arg::<String>(args, "userId")?,
+                    &arg::<String>(args, "subjectId")?,
+                )
+                .await?),
             "abstractplay_set_player_note" => ok(self
                 .abstractplay_set_player_note(
+                    arg(args, "dev")?,
+                    &arg::<String>(args, "userId")?,
                     &arg::<String>(args, "subjectId")?,
                     &arg::<String>(args, "note")?,
                 )
                 .await?),
-            "abstractplay_game_notes" => {
-                ok(self.abstractplay_game_notes(&arg::<String>(args, "id")?).await?)
-            }
+            "abstractplay_game_notes" => ok(self
+                .abstractplay_game_notes(
+                    arg(args, "dev")?,
+                    &arg::<String>(args, "userId")?,
+                    &arg::<String>(args, "id")?,
+                )
+                .await?),
             "abstractplay_set_game_note" => ok(self
-                .abstractplay_set_game_note(&arg::<String>(args, "id")?, &arg::<String>(args, "note")?)
+                .abstractplay_set_game_note(
+                    arg(args, "dev")?,
+                    &arg::<String>(args, "userId")?,
+                    &arg::<String>(args, "id")?,
+                    &arg::<String>(args, "note")?,
+                )
                 .await?),
             "abstractplay_play" => ok(self
                 .abstractplay_play(sid()?, &arg::<String>(args, "id")?, arg(args, "watchOnly")?)

@@ -12,7 +12,7 @@ Arimaa only. The code is `crates/howdah-abstractplay` (the HTTP client),
   and recently finished games. Players, Watch, Finished games and a
   player's page open under it. Open boards share the lobby's Open boards
   list with everything else.
-- Sign in from the desktop app. **Remember password** saves a Cognito
+- Sign in from the desktop app. A temporary login leaves saved accounts intact. **Remember password** saves a Cognito
   refresh token in the OS credential store. The username or email stays
   in the app's config directory. Production and **The dev server** have
   separate entries. **Log out** ends the current session and preserves
@@ -46,8 +46,8 @@ Arimaa only. The code is `crates/howdah-abstractplay` (the HTTP client),
   budget under Abstract Play's connect caps (6 a minute, 30 an hour,
   80 a day) so the website on the same address still has room; with
   nothing live, a failed connect waits instead of trying again at once.
-  Presence goes out every eight minutes, two minutes before an idle
-  socket would be dropped, and the connection is opened again before
+  Presence and table watches refresh every three minutes, leaving two
+  minutes before a table expires. The connection reopens before
   the two-hour limit. An arena table is watched even with no board
   open, so the server does not abandon it (five minutes with no
   watcher). Both seats have to say the board is up before an arena
@@ -59,14 +59,19 @@ Arimaa only. The code is `crates/howdah-abstractplay` (the HTTP client),
 - **Watch** follows the game as a spectator, even for a player seated in
   that game. Spectators cannot send moves, ready the board, resign or
   post chat. A signed-out spectator follows public updates by polling.
-  **Review** and opening a finished game load a static record. The record's
+  **Review** on the Watch tab and opening a finished game load a static record. The record's
   `Site` is `play.abstractplay.com` or the dev host. Its `GoldRating` and
   `SilverRating` tags use the pool for the variants being played.
 - Clocks show the time the server last reported, counted down locally.
   Abstract Play's increment is applied on the next poll, not here.
-  Dicey moves and a free setup are judged by the server: Howdah may
-  offer a move it then refuses. Teaching undo is not a takeback, so
-  that button is not shown.
+  The move list uses elapsed time between AP timestamps. This includes
+  vacation time and can differ from the amount charged to the clock.
+  Correspondence boards can close without a warning.
+- Free setup uses a piece selector and an Erase option. Click squares
+  to place pieces. Traps activate after Silver submits the setup.
+  Dicey moves use the current roll as the step limit. The first turn
+  of a regular Endless Endgame allows two steps. The server still
+  checks submitted moves. Teaching undo has no takeback button.
 - Ratings come from Abstract Play's daily statistics
   (`https://records.abstractplay.com/_summary-ratings.json`), which the
   production and dev servers share. The rows are `ratings.highest` in
@@ -89,7 +94,7 @@ Arimaa only. The code is `crates/howdah-abstractplay` (the HTTP client),
 - Chat during a game shows a counter as the line nears 4000 characters
   (UTF-16, which is what the website's `string.length` counts) and marks
   anything past that in red. A longer line is not sent.
-- **Chat room** opens a dialog for `https://discord.abstractplay.com/`,
+- **Discord** opens a dialog for `https://discord.abstractplay.com/`,
   which can be opened or copied.
 
 ## What does not, yet

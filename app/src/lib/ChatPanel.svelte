@@ -154,6 +154,7 @@
   }
   .count,
   .extra {
+    overflow-wrap: anywhere;
     margin: 0;
     font-size: 12px;
     color: var(--muted);

@@ -252,6 +252,8 @@ function makeApi(sid: () => SessionId | null) {
     setupSwap: (a: Square, b: Square) => invoke<void>('setup_swap', { session: sid(), a, b }),
     /** Rearranges the setup being entered as `key` (16 letters seen from
      * gold's side, `lib/setupPresets.ts`). */
+    freeSetupPlace: (square: Square, kind: import('./bindings/PieceKind').PieceKind | null) =>
+      invoke<void>('free_setup_place', { session: sid(), square, kind }),
     setupSet: (key: string) => invoke<void>('setup_set', { session: sid(), key }),
     commitSetup: () => invoke<void>('commit_setup', { session: sid() }),
     startMatch: (spec: MatchSpec) => invoke<void>('start_match', { session: sid(), spec }),
@@ -335,6 +337,7 @@ function makeApi(sid: () => SessionId | null) {
     abstractPlayLogin: (username: string, password: string, remember: boolean, dev: boolean) =>
       invoke<AbstractPlayStatus>('abstractplay_login', { username, password, remember, dev }),
     abstractPlayForget: (dev: boolean) => invoke<AbstractPlayStatus>('abstractplay_forget', { dev }),
+    abstractPlayInvitations: () => invoke<string[]>('abstractplay_invitations'),
     abstractPlayArchive: () => invoke<ApFinishedView[]>('abstractplay_archive'),
     abstractPlayLobbyAction: (
       action: 'join' | 'leave' | 'cancel' | 'ready' | 'unready' | 'withdraw',
@@ -343,19 +346,22 @@ function makeApi(sid: () => SessionId | null) {
     ) => invoke<void>('abstractplay_lobby_action', { action, id, standing }),
     abstractPlayLogout: () => invoke<void>('abstractplay_logout'),
     /** The homepage lists. Public rows need no login. */
-    abstractPlayLobby: () => invoke<AbstractPlayLobby>('abstractplay_lobby'),
+    abstractPlayLobby: (refresh: boolean) => invoke<AbstractPlayLobby>('abstractplay_lobby', { refresh }),
     /** A game's Howdah record, to review on a board. */
     abstractPlayRecord: (id: string, completed: boolean) => invoke<string>('abstractplay_record', { id, completed }),
     abstractPlayChallenge: (draft: AbstractPlayChallengeInput) => invoke<void>('abstractplay_challenge', { draft }),
     /** Accepts or declines a correspondence challenge. */
     abstractPlayRespond: (id: string, standing: boolean, accept: boolean) =>
       invoke<void>('abstractplay_respond', { id, standing, accept }),
-    abstractPlayPlayerNote: (subjectId: string) => invoke<string>('abstractplay_player_note', { subjectId }),
-    abstractPlaySetPlayerNote: (subjectId: string, note: string) =>
-      invoke<void>('abstractplay_set_player_note', { subjectId, note }),
+    abstractPlayPlayerNote: (account: { dev: boolean; userId: string | null }, subjectId: string) =>
+      invoke<string>('abstractplay_player_note', { dev: account.dev, userId: account.userId, subjectId }),
+    abstractPlaySetPlayerNote: (account: { dev: boolean; userId: string | null }, subjectId: string, note: string) =>
+      invoke<void>('abstractplay_set_player_note', { dev: account.dev, userId: account.userId, subjectId, note }),
     /** The private note on a game, and who is sitting. */
-    abstractPlayGameNotes: (id: string) => invoke<ApGameNotes>('abstractplay_game_notes', { id }),
-    abstractPlaySetGameNote: (id: string, note: string) => invoke<void>('abstractplay_set_game_note', { id, note }),
+    abstractPlayGameNotes: (account: { dev: boolean; userId: string | null }, id: string) =>
+      invoke<ApGameNotes>('abstractplay_game_notes', { dev: account.dev, userId: account.userId, id }),
+    abstractPlaySetGameNote: (account: { dev: boolean; userId: string | null }, id: string, note: string) =>
+      invoke<void>('abstractplay_set_game_note', { dev: account.dev, userId: account.userId, id, note }),
     /** Plays an Abstract Play game in this session: your moves are sent, and the opponent's arrive. */
     abstractPlayPlay: (id: string, watchOnly = false) =>
       invoke<void>('abstractplay_play', { session: sid(), id, watchOnly }),

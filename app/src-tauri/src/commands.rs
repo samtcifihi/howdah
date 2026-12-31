@@ -300,6 +300,16 @@ pub fn setup_swap(state: State<Backend>, session: SessionId, a: Square, b: Squar
 }
 
 #[tauri::command]
+pub fn free_setup_place(
+    state: State<Backend>,
+    session: SessionId,
+    square: Square,
+    kind: Option<howdah_arimaa::PieceKind>,
+) -> Result<(), ApiError> {
+    state.free_setup_place(session, square, kind)
+}
+
+#[tauri::command]
 pub fn setup_set(state: State<Backend>, session: SessionId, key: String) -> Result<(), ApiError> {
     state.setup_set(session, &key)
 }
@@ -524,8 +534,16 @@ pub async fn abstractplay_logout(state: State<'_, Backend>) -> Result<(), ApiErr
 }
 
 #[tauri::command]
-pub async fn abstractplay_lobby(state: State<'_, Backend>) -> Result<AbstractPlayLobby, ApiError> {
-    state.abstractplay_lobby().await
+pub async fn abstractplay_lobby(
+    state: State<'_, Backend>,
+    refresh: bool,
+) -> Result<AbstractPlayLobby, ApiError> {
+    state.abstractplay_lobby(refresh).await
+}
+
+#[tauri::command]
+pub async fn abstractplay_invitations(state: State<'_, Backend>) -> Result<Vec<String>, ApiError> {
+    state.abstractplay_invitations().await
 }
 
 #[tauri::command]
@@ -574,33 +592,44 @@ pub async fn abstractplay_respond(
 
 #[tauri::command]
 pub async fn abstractplay_player_note(
+    dev: bool,
+    user_id: String,
     state: State<'_, Backend>,
     subject_id: String,
 ) -> Result<String, ApiError> {
-    state.abstractplay_player_note(&subject_id).await
+    state.abstractplay_player_note(dev, &user_id, &subject_id).await
 }
 
 #[tauri::command]
 pub async fn abstractplay_set_player_note(
+    dev: bool,
+    user_id: String,
     state: State<'_, Backend>,
     subject_id: String,
     note: String,
 ) -> Result<(), ApiError> {
-    state.abstractplay_set_player_note(&subject_id, &note).await
+    state.abstractplay_set_player_note(dev, &user_id, &subject_id, &note).await
 }
 
 #[tauri::command]
-pub async fn abstractplay_game_notes(state: State<'_, Backend>, id: String) -> Result<ApGameNotes, ApiError> {
-    state.abstractplay_game_notes(&id).await
+pub async fn abstractplay_game_notes(
+    dev: bool,
+    user_id: String,
+    state: State<'_, Backend>,
+    id: String,
+) -> Result<ApGameNotes, ApiError> {
+    state.abstractplay_game_notes(dev, &user_id, &id).await
 }
 
 #[tauri::command]
 pub async fn abstractplay_set_game_note(
+    dev: bool,
+    user_id: String,
     state: State<'_, Backend>,
     id: String,
     note: String,
 ) -> Result<(), ApiError> {
-    state.abstractplay_set_game_note(&id, &note).await
+    state.abstractplay_set_game_note(dev, &user_id, &id, &note).await
 }
 
 #[tauri::command]

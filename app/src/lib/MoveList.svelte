@@ -117,6 +117,12 @@
   // Fractions of a second under 10 s, as the clocks show them.
   const fractional = $derived(view.fractionalTimes);
 
+  // AP gives us timestamps to the millisecond. Preserve minutes on
+  // correspondence moves even when a turn lasts several days.
+  function shownTime(ms: number) {
+    return view.gameInfo.abstractPlayId && ms >= 86400000 ? formatClock(ms) : formatShort(ms, fractional);
+  }
+
   /** The move's time in the chosen mode, or null when it isn't known. */
   function timeOf(m: MoveNodeView): number | null {
     return settings.moveTimes === 'move' ? m.elapsedMs : m.gameTimeMs;
@@ -194,7 +200,7 @@
 {#snippet inProgress(label: string)}
   <div class="pending in-progress">
     {#if settings.moveTimes !== 'off'}
-      <span class="time">{liveTime == null ? '' : formatShort(liveTime, fractional)}</span>
+      <span class="time">{liveTime == null ? '' : shownTime(liveTime)}</span>
     {/if}
     <span class="label">{label}</span>
     <span class="notation"
@@ -207,7 +213,13 @@
 
 <!-- One tab stop, the shown move; the move keys (←/→, ↑/↓, Home, End) go
      through the game from there, and the menu key opens a move's menu. -->
-<ol class="moves" class:timed={settings.moveTimes !== 'off'} bind:this={list} aria-label="Moves">
+<ol
+  class="moves"
+  class:ap={view.gameInfo.abstractPlayId != null}
+  class:timed={settings.moveTimes !== 'off'}
+  bind:this={list}
+  aria-label="Moves"
+>
   <li class="start">
     {#each view.startSetups as s, i (s.label)}
       {@const last = i === view.startSetups.length - 1}
@@ -260,7 +272,7 @@
           <span
             class="time"
             title={t == null ? 'Time not known' : fractional && t < 10_000 ? formatShort(t, true) : formatClock(t)}
-            >{t == null ? '' : formatShort(t, fractional)}</span
+            >{t == null ? '' : shownTime(t)}</span
           >
         {/if}
         <span class="label">{m.label}</span>
@@ -455,6 +467,13 @@
   }
   .moves.timed {
     --time-col: calc(3.2em + var(--gap));
+  }
+  .moves.ap.timed {
+    --time-col: calc(6.2em + var(--gap));
+  }
+  .moves.ap .time {
+    flex-basis: 6.2em;
+    white-space: nowrap;
   }
   .time {
     /* Wide enough for formatShort's five characters. */

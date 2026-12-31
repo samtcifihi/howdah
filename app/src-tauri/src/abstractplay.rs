@@ -135,24 +135,27 @@ impl AbstractPlay {
         // Replacing a login with a password sign-in retires the previous
         // refresh token. Resuming a remembered session still needs that token.
         let fresh = !password.is_empty();
-        let retired = blocking(move || {
-            let previous = if fresh { store.info().0.and_then(|n| store.load(&n).ok()) } else { None };
-            if remember {
+        if remember {
+            let retired = blocking(move || {
+                let previous = if fresh { store.info().0.and_then(|n| store.load(&n).ok()) } else { None };
                 let token =
                     logged.refresh_token.ok_or_else(|| ApiError::state("No refresh token to remember."))?;
                 store.save(&name, &token)?;
                 Ok(previous.filter(|p| p != &token))
-            } else {
-                store.forget()?;
-                Ok(previous)
+            })
+            .await?;
+            if let Some(token) = retired {
+                revoke(client.clone(), token);
             }
-        })
-        .await?;
-        if let Some(token) = retired {
-            revoke(client.clone(), token);
         }
-        *self.account() =
-            Account { client, name: Some(logged.name), user_id: logged.user_id, remembered: remember };
+        // A temporary password login must not delete an existing saved account.
+        // Logging out after resuming a saved token must not revoke that token.
+        *self.account() = Account {
+            client,
+            name: Some(logged.name),
+            user_id: logged.user_id,
+            remembered: remember || !fresh,
+        };
         Ok(self.status())
     }
 
@@ -201,8 +204,11 @@ impl AbstractPlay {
 
     /// The homepage. Public lists need no login; the signed-in player's
     /// own rows are added when there is a login.
-    pub async fn lobby(&self) -> Result<AbstractPlayLobby, ApiError> {
+    pub async fn lobby(&self, refresh: bool) -> Result<AbstractPlayLobby, ApiError> {
         let client = self.client();
+        if refresh {
+            client.refresh_lists().await;
+        }
         let snap = client.lobby().await.map_err(ap_error)?;
         let mut tables: Vec<_> = snap.tables.iter().map(table_view).collect();
         let (mine, my_challenges) = if client.signed_in() {
@@ -279,16 +285,32 @@ impl AbstractPlay {
         self.client().respond_challenge(id, standing, accept).await.map_err(ap_error)
     }
 
-    pub async fn player_note(&self, subject_id: &str) -> Result<String, ApiError> {
-        self.client().player_note(subject_id).await.map_err(ap_error)
+    // Pin each request to the account that owns the editor, even if
+    // another window switches accounts before the command is handled.
+    fn note_client(&self, dev: bool, user_id: &str) -> Result<Client, ApiError> {
+        let (client, current, _) = self.identity();
+        if current.as_deref() != Some(user_id) || (client.site() == Site::Dev) != dev {
+            return Err(ApiError::state("The Abstract Play login changed. Reopen the note."));
+        }
+        Ok(client)
     }
 
-    pub async fn set_player_note(&self, subject_id: &str, note: &str) -> Result<(), ApiError> {
-        self.client().set_player_note(subject_id, note).await.map_err(ap_error)
+    pub async fn player_note(&self, dev: bool, user_id: &str, subject_id: &str) -> Result<String, ApiError> {
+        self.note_client(dev, user_id)?.player_note(subject_id).await.map_err(ap_error)
     }
 
-    pub async fn game_notes(&self, id: &str) -> Result<ApGameNotes, ApiError> {
-        let notes = self.client().game_notes(id).await.map_err(ap_error)?;
+    pub async fn set_player_note(
+        &self,
+        dev: bool,
+        user_id: &str,
+        subject_id: &str,
+        note: &str,
+    ) -> Result<(), ApiError> {
+        self.note_client(dev, user_id)?.set_player_note(subject_id, note).await.map_err(ap_error)
+    }
+
+    pub async fn game_notes(&self, dev: bool, user_id: &str, id: &str) -> Result<ApGameNotes, ApiError> {
+        let notes = self.note_client(dev, user_id)?.game_notes(id).await.map_err(ap_error)?;
         Ok(ApGameNotes {
             note: notes.note,
             gold: notes.gold,
@@ -298,8 +320,14 @@ impl AbstractPlay {
         })
     }
 
-    pub async fn set_game_note(&self, id: &str, note: &str) -> Result<(), ApiError> {
-        self.client().set_game_note(id, note).await.map_err(ap_error)
+    pub async fn set_game_note(
+        &self,
+        dev: bool,
+        user_id: &str,
+        id: &str,
+        note: &str,
+    ) -> Result<(), ApiError> {
+        self.note_client(dev, user_id)?.set_game_note(id, note).await.map_err(ap_error)
     }
 }
 
@@ -367,6 +395,8 @@ fn game_view(g: &CurrentGame) -> ApGameView {
         silver: g.silver.name.clone(),
         gold_id: g.gold.id.clone(),
         silver_id: g.silver.id.clone(),
+        gold_ms: g.gold.remaining_ms,
+        silver_ms: g.silver.remaining_ms,
         gold_clock: g.gold.clock(),
         silver_clock: g.silver.clock(),
         gold_to_move: g.gold_to_move,
@@ -455,6 +485,16 @@ fn online_view(p: &OnlinePlayer) -> ApPlayerView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notes_require_the_same_site_and_account() {
+        let ap = AbstractPlay::new(None);
+        assert!(ap.note_client(false, "u").is_err());
+        ap.account().user_id = Some("u".into());
+        assert!(ap.note_client(false, "u").is_ok());
+        assert!(ap.note_client(true, "u").is_err());
+        assert!(ap.note_client(false, "v").is_err());
+    }
 
     #[tokio::test]
     async fn reject_stale_site_requests_and_bridge_sign_in_before_network_access() {

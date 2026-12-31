@@ -24,8 +24,8 @@
       {:else if count === 0}<p class="empty">{q ? 'No matching games.' : 'No games in progress.'}</p>
       {:else}
         <ul class="list scroll" aria-label={label}>
-          {#if live}{#each tables as table (table.id)}<TableRow {table} watchOnly />{/each}{/if}
-          {#each games as game (game.id)}<GameRow {game} />{/each}
+          {#if live}{#each tables as table (table.id)}<TableRow {table} watchOnly review />{/each}{/if}
+          {#each games as game (game.id)}<GameRow {game} review />{/each}
         </ul>
       {/if}
     </section>

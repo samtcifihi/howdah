@@ -27,3 +27,15 @@ export function recordFor(games: ApFinishedView[], id: string, name: string) {
     return [{ game, result, opponent: gold ? game.silver : game.gold }];
   });
 }
+
+/** Use the account's clock, even while the other player is thinking. */
+export function orderGames(games: ApGameView[], id: string, name: string): ApGameView[] {
+  const priority = (g: ApGameView) => {
+    const gold = seat(g, id, name) === 'gold';
+    return { game: g, turn: g.goldToMove === gold, left: (gold ? g.goldMs : g.silverMs) ?? Infinity };
+  };
+  return games
+    .map(priority)
+    .sort((a, b) => Number(b.game.live) - Number(a.game.live) || Number(b.turn) - Number(a.turn) || a.left - b.left)
+    .map((row) => row.game);
+}

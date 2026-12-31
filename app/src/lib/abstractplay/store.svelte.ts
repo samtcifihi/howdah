@@ -1,6 +1,7 @@
 // The abstractplay.com lobby, shared by its homepage and the panels
 // opened from it. A game can be reviewed from its record, or played:
 // the lobby's player opens a seat, and moves the user commits are sent.
+import { orderGames } from './history';
 import { api, errorMessage } from '../api';
 import type { AbstractPlayLobby } from '../bindings/AbstractPlayLobby';
 import type { AbstractPlayStatus } from '../bindings/AbstractPlayStatus';
@@ -111,10 +112,12 @@ class AbstractPlayStore {
       ...lobby.mine,
       ...lobby.current.filter((g) => this.isMe(g.goldId, g.gold) || this.isMe(g.silverId, g.silver)),
     ]);
-    const live = new Set(this.liveGames.map((g) => g.id));
-    const sorted = games
-      .map((g) => (live.has(g.id) ? { ...g, live: true } : g))
-      .sort((a, b) => Number(b.live) - Number(a.live));
+    const live = new Set([...this.liveGames, ...this.liveTables].map((g) => g.id));
+    const sorted = orderGames(
+      games.map((g) => (live.has(g.id) ? { ...g, live: true } : g)),
+      this.userId ?? '',
+      user,
+    );
     const challenges = dedup([
       ...lobby.myChallenges,
       ...lobby.challenges.filter((c) => this.isMe(c.challengerId, c.challenger)),
@@ -157,7 +160,7 @@ class AbstractPlayStore {
   playedRecently = $derived.by(() => {
     const ids = new Set<string>();
     const since = Date.now() - 365 * 86400000;
-    for (const g of this.archive ?? [])
+    for (const g of this.history)
       if (g.endedMs >= since) {
         ids.add(g.goldId);
         ids.add(g.silverId);
@@ -293,7 +296,7 @@ class AbstractPlayStore {
     const request = ++this.#request;
     this.#refreshing = true;
     try {
-      const next = await api.abstractPlayLobby();
+      const next = await api.abstractPlayLobby(!quiet && this.lobby != null);
       if (request !== this.#request) return;
       this.lobby = next;
       this.updatedAt = performance.now();
@@ -400,6 +403,7 @@ class AbstractPlayStore {
     }
     if (this.dev !== s.dev || this.user !== s.username || this.userId !== s.userId) {
       this.#request++;
+      this.#refreshing = false;
       this.lobby = null;
       this.updatedAt = null;
     }

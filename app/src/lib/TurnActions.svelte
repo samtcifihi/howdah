@@ -4,7 +4,10 @@
   import type { SessionView } from './bindings/SessionView';
   import SetupMenu from './SetupMenu.svelte';
 
+  import type { PieceKind } from './bindings/PieceKind';
+  const kinds: PieceKind[] = ['elephant', 'camel', 'horse', 'dog', 'cat', 'rabbit'];
   interface Props {
+    freePiece: PieceKind | null;
     view: SessionView;
     onCommit: () => void;
     onUndo: () => void;
@@ -12,7 +15,7 @@
     /** Puts a setup (a preset's key) on the board. */
     onSetup: (key: string) => void;
   }
-  let { view, onCommit, onUndo, onCancel, onSetup }: Props = $props();
+  let { view, freePiece = $bindable(), onCommit, onUndo, onCancel, onSetup }: Props = $props();
 
   const turn = $derived(view.turn);
   const inMatch = $derived(view.players != null);
@@ -22,10 +25,21 @@
 
 <div class="actions" role="toolbar" aria-label="Turn">
   {#if view.phase === 'setup'}
-    <SetupMenu {view} onPick={onSetup} />
+    {#if view.gameInfo.freeSetup}
+      <select
+        aria-label="Free setup piece"
+        bind:value={freePiece}
+        title="Select a piece and click the board to place it. Include a rabbit off its goal rank."
+      >
+        {#each kinds as kind (kind)}<option value={kind}>{kind[0].toUpperCase() + kind.slice(1)}</option>{/each}
+        <option value={null}>Erase</option>
+      </select>
+    {:else}
+      <SetupMenu {view} onPick={onSetup} />
+    {/if}
     <button class="primary" onclick={onCommit} title="Confirm the setup (Enter)">Confirm setup</button>
   {:else if turn}
-    <span class="steps">step {turn.steps.length}/4</span>
+    <span class="steps">step {turn.steps.length}/{turn.steps.length + turn.stepsLeft}</span>
     <button onclick={onUndo} disabled={!view.canUndo} title="Undo the last step (Backspace)">Undo</button>
     <button onclick={onCancel} title="Take back this turn's steps (Esc)">Reset</button>
     <button

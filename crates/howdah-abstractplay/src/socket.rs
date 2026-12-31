@@ -7,8 +7,8 @@
 //! table from being abandoned (five minutes with no watcher).
 //!
 //! API Gateway drops a silent socket after ten minutes and a connection
-//! after two hours. Presence is sent often enough to leave two minutes
-//! before the idle timeout. Reconnects stay under the connect caps
+//! after two hours. Presence refreshes table watches with two minutes
+//! to spare. Reconnects stay under the connect caps
 //! (12 a minute, 80 an hour, 300 a day, per IP) with room for the
 //! website on the same address: 6, 30 and 80. A live game spends that
 //! budget quickly. With nothing live, a failed connect waits, instead of
@@ -31,12 +31,13 @@ use crate::http::Client;
 
 /// API Gateway closes a socket that has been silent for this long.
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
-/// How often presence is sent. Two minutes short of [`IDLE_TIMEOUT`].
-pub const KEEPALIVE: Duration = IDLE_TIMEOUT.saturating_sub(Duration::from_secs(2 * 60));
+/// Renew both presence and table watches with two minutes to spare.
+pub const KEEPALIVE: Duration = TABLE_TIMEOUT.saturating_sub(Duration::from_secs(2 * 60));
 /// API Gateway ends a connection at two hours. Leave before that.
 const SESSION_LIMIT: Duration = Duration::from_secs(110 * 60);
 /// An arena table with no watcher is abandoned after this long.
 pub const TABLE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+const _: () = assert!(KEEPALIVE.as_secs() + 60 <= IDLE_TIMEOUT.as_secs());
 
 const PER_MINUTE: usize = 6;
 const PER_HOUR: usize = 30;
@@ -386,7 +387,10 @@ impl Client {
                 continue;
             };
             budget.record(Instant::now());
-            match self.session(&token).await {
+            let result = self.session(&token).await;
+            // Wake boards immediately to switch to the disconnected polling pace.
+            self.hub.notify_all();
+            match result {
                 Ok(()) => failures = 0,
                 Err(()) => {
                     failures = failures.saturating_add(1);
@@ -426,7 +430,10 @@ impl Client {
 
     async fn session(&self, token: &str) -> Result<(), ()> {
         let url = format!("{}?token={}", self.site.ws_url(), encode_component(token));
-        let (mut socket, _) = connect_async(&url).await.map_err(|_| ())?;
+        let (mut socket, _) = tokio::time::timeout(Duration::from_secs(10), connect_async(&url))
+            .await
+            .map_err(|_| ())?
+            .map_err(|_| ())?;
         self.hub.connected.store(true, Ordering::Relaxed);
         let _clear = ClearConnected(&self.hub.connected);
         let interest = self.hub.interest();
@@ -500,7 +507,10 @@ async fn send_text<S>(socket: &mut S, text: String) -> Result<(), ()>
 where
     S: futures_util::Sink<Message> + Unpin,
 {
-    socket.send(Message::Text(text.into())).await.map_err(|_| ())
+    tokio::time::timeout(Duration::from_secs(10), socket.send(Message::Text(text.into())))
+        .await
+        .map_err(|_| ())?
+        .map_err(|_| ())
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -514,6 +524,7 @@ mod tests {
     #[test]
     fn keepalive_leaves_a_minute_before_the_idle_timeout() {
         assert!(KEEPALIVE + Duration::from_secs(60) <= IDLE_TIMEOUT);
+        assert!(KEEPALIVE + Duration::from_secs(60) <= TABLE_TIMEOUT);
     }
 
     #[test]

@@ -109,9 +109,7 @@ impl Ratings {
     // AP's batchRatings.ts starts new pools at 1200 with RD 350.
     // A missing download is different from a player with no games.
     pub fn display(&self, user: &str, variants: &[String]) -> Option<Glicko> {
-        self.get(user, variants)
-            .copied()
-            .or_else(|| (self.known() && !user.is_empty()).then_some(Glicko { low: 500, rd: 350 }))
+        self.get(user, variants).copied().or_else(|| self.known().then_some(Glicko { low: 500, rd: 350 }))
     }
 
     pub fn text_for(&self, user: &str, variants: &[String]) -> Option<String> {
@@ -196,7 +194,7 @@ fn lookup(
     by_name: &HashMap<String, String>,
 ) -> Option<String> {
     let found = if id.is_empty() { by_name.get(&name.to_lowercase()).map(String::as_str) } else { Some(id) };
-    ratings.text_for(found?, variants)
+    ratings.text_for(found.unwrap_or_default(), variants)
 }
 
 fn number(value: Option<&Value>) -> Option<f64> {

@@ -302,6 +302,9 @@ fn begin(
         .map(|position| howdah_arimaa::StartPosition { position, move_number: game.start_move.max(2) });
     let tc = "0/1d/100".parse::<TimeControl>().expect("0/1d/100").with_setup_minimum(Duration::ZERO);
     session.start_match_from(players, [Some(tc); 2], false, start.as_ref())?;
+    if game.variants.iter().any(|v| v == "free") {
+        session.enable_free_setup();
+    }
     session.forbid_takeback_requests();
     let mut tags = vec![
         ("Site".into(), client.site().record_site().into()),
@@ -331,17 +334,33 @@ fn apply(
     generation: u64,
     game: &Playing,
 ) -> Result<crate::session::RemoteMoves, ApiError> {
-    let animation = session.sync_remote(generation, &game.moves, None)?;
+    let animation = session.sync_remote(generation, &game.moves, game.times.last().copied().flatten())?;
+    session.set_step_limit(game.step_limit);
+    if !game.times.is_empty()
+        && let Some(times) = game.times.iter().copied().collect::<Option<Vec<_>>>()
+    {
+        session.fill_move_times(generation, &times);
+    }
     for (side, name, tag) in [(Color::Gold, &game.gold, "Gold"), (Color::Silver, &game.silver, "Silver")] {
         if session.set_remote_name(side, name) {
             session.set_tag(tag, name);
         }
     }
+    // AP already deducted this turn's time from effectiveRemainingMs.
+    // Howdah counts it from the original bank, so restore it exactly once.
+    let mut reserves = game.reserves_ms;
+    let elapsed = if game.clock_paused || game.over { 0 } else { game.turn_elapsed_ms };
+    let mover = (game.moves.len()
+        + usize::from(game.start.as_ref().is_some_and(|p| p.side_to_move() == Color::Silver)))
+        % 2;
+    // Windows' monotonic clock may not go back to the start of a postal turn.
+    let elapsed = if Instant::now().checked_sub(millis(elapsed)).is_some() { elapsed } else { 0 };
+    reserves[mover] = reserves[mover].saturating_add(elapsed);
     let _ = session.set_remote_clock(
         generation,
         RemoteClock {
-            reserves: [millis(game.reserves_ms[0]), millis(game.reserves_ms[1])],
-            turn_elapsed: Duration::ZERO,
+            reserves: reserves.map(millis),
+            turn_elapsed: millis(elapsed),
             game_elapsed: None,
             running: !game.over && !game.clock_paused,
             turn_started: None,
@@ -380,7 +399,7 @@ fn watch_of(game: &Playing, mine: Option<Color>) -> WatchView {
         time_control: (!game.clock.is_empty()).then(|| game.clock.clone()),
         rated: game.rated,
         away: [false; 2],
-        waiting: false,
+        waiting: game.waiting,
         refused: None,
         chat: chat_of(game),
         chat_open: mine.is_some(),
@@ -523,6 +542,7 @@ fn publish(target: &Target, view: &Mutex<WatchView>, game: &Playing) {
         current.chat = chat;
     }
     current.postal = !game.live;
+    current.waiting = game.waiting;
     if !game.clock.is_empty() {
         current.time_control = Some(game.clock.clone());
     }

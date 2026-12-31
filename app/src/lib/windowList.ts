@@ -7,7 +7,7 @@ import type { WatchView } from './bindings/WatchView';
 const sideAt = (ply: number): Color => (ply % 2 === 0 ? 'gold' : 'silver');
 
 /** The match's result at its live node; undefined outside a match. */
-function liveResult(v: SessionView) {
+export function liveResult(v: SessionView) {
   if (v.live == null) return undefined;
   const live = v.live;
   return live === v.cursor ? v.result : (v.tree.find((n) => n.id === live)?.result ?? null);
@@ -17,6 +17,13 @@ function liveResult(v: SessionView) {
  * no result yet): closing its board would stop it or leave the game. */
 export function matchGoesOn(v: SessionView): boolean {
   return v.players != null && v.live != null && liveResult(v) == null;
+}
+
+/** Closing an AP correspondence board leaves the game available on the server. */
+export function warnOnClose(v: SessionView, watch?: WatchView | null): boolean {
+  if (!matchGoesOn(v) || !v.players) return false;
+  if (v.gameInfo.abstractPlayId && watch?.postal) return false;
+  return v.players.gold.kind !== 'remote' || v.players.silver.kind !== 'remote';
 }
 
 /** Whether the game waits on the user's move: a match against an engine

@@ -22,7 +22,7 @@
     if (!subject || !signedIn || self) return;
     let gone = false;
     void api
-      .abstractPlayPlayerNote(subject)
+      .abstractPlayPlayerNote(abstractplay, subject)
       .then((text) => {
         if (!gone) {
           note = text;
@@ -41,7 +41,7 @@
     noteBusy = true;
     noteError = null;
     try {
-      await api.abstractPlaySetPlayerNote(subjectId, note);
+      await api.abstractPlaySetPlayerNote(abstractplay, subjectId, note);
       noteLoaded = note;
     } catch (e) {
       noteError = errorMessage(e);

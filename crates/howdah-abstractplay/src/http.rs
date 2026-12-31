@@ -2,7 +2,6 @@
 //! send the Cognito id token as a bearer token, which is what API
 //! Gateway's Cognito authorizer checks.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -77,6 +76,10 @@ pub struct Client {
     credentials: Arc<Mutex<Option<Credentials>>>,
     active: Arc<std::sync::atomic::AtomicBool>,
     ratings: Arc<Mutex<RatingCache>>,
+    offers: Arc<Mutex<Option<(Instant, Value)>>>,
+    active_directory: Arc<Mutex<Option<(Instant, Value)>>>,
+    directory: Arc<Mutex<Option<(Instant, Value)>>>,
+    recent: Arc<Mutex<Option<(Instant, Value)>>>,
     pub(crate) hub: Arc<crate::socket::Hub>,
 }
 
@@ -137,6 +140,10 @@ impl Client {
             credentials: Arc::new(Mutex::new(None)),
             active: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             ratings: Arc::new(Mutex::new(RatingCache { book: Ratings::default(), until: None })),
+            offers: Arc::default(),
+            active_directory: Arc::default(),
+            directory: Arc::default(),
+            recent: Arc::default(),
             hub: crate::socket::Hub::new(),
         })
     }
@@ -153,15 +160,83 @@ impl Client {
         Arc::ptr_eq(&self.credentials, &other.credentials)
     }
 
+    // AP limits full directory scans to 30/day and recent results to
+    // 400/day. Never repeat either on the fast Arena table refresh.
+    async fn cached_list(
+        &self,
+        cache: &Mutex<Option<(Instant, Value)>>,
+        seconds: u64,
+        query: &str,
+        pars: Value,
+    ) -> Result<Value, Error> {
+        let mut slot = cache.lock().await;
+        if let Some((until, value)) = slot.as_ref()
+            && Instant::now() < *until
+        {
+            return Ok(value.clone());
+        }
+        let value = self.open(query, pars).await?;
+        *slot = Some((Instant::now() + Duration::from_secs(seconds), value.clone()));
+        Ok(value)
+    }
+
+    async fn directory(&self) -> Result<Value, Error> {
+        let (all, active) = tokio::join!(
+            self.cached_list(&self.directory, 3600, "user_names", json!({"all":true})),
+            self.active_users(),
+        );
+        match (all, active) {
+            (Ok(mut all), Ok(active)) => {
+                // The normal query omits anyone offline for over 30 days.
+                if let (Some(rows), Some(latest)) = (all.as_array_mut(), active.as_array()) {
+                    let ids: std::collections::HashSet<_> =
+                        latest.iter().filter_map(|p| p["id"].as_str()).collect();
+                    rows.retain(|p| p["id"].as_str().is_none_or(|id| !ids.contains(id)));
+                    rows.extend_from_slice(latest);
+                }
+                Ok(all)
+            }
+            (Ok(rows), _) | (_, Ok(rows)) => Ok(rows),
+            (Err(e), _) => Err(e),
+        }
+    }
+
+    async fn active_users(&self) -> Result<Value, Error> {
+        self.cached_list(&self.active_directory, 300, "user_names", json!({})).await
+    }
+
+    /// A lightweight check for direct Arena invitations while elsewhere in Howdah.
+    pub async fn arena_invitations(&self, me: &str) -> Result<Vec<String>, Error> {
+        let tables = self.open("list_arena_tables", json!({"metaGame": META_GAME})).await?;
+        Ok(lobby::parse_tables(&tables)?
+            .into_iter()
+            .filter(|t| {
+                !t.open
+                    && t.invite_id.as_deref() == Some(me)
+                    && t.status == "waiting"
+                    && !t.seats.iter().any(|id| id == me)
+            })
+            .map(|t| t.id)
+            .collect())
+    }
+
+    /// An explicit Refresh should show newly posted offers and results
+    /// immediately. The full historical directory keeps its hourly limit.
+    pub async fn refresh_lists(&self) {
+        *self.offers.lock().await = None;
+        *self.active_directory.lock().await = None;
+        *self.recent.lock().await = None;
+    }
+
     /// The public lists for the homepage. A ratings failure leaves the
     /// lists in place and `ratings_known` false.
     pub async fn lobby(&self) -> Result<LobbySnapshot, Error> {
         let (challenges, current, recent, tables, users, book) = tokio::join!(
-            self.open("standing_challenges", json!({ "metaGame": META_GAME })),
+            self.cached_list(&self.offers, 210, "standing_challenges", json!({ "metaGame": META_GAME })),
             self.open("games", json!({ "metaGame": META_GAME, "type": "current" })),
-            self.open("recent_completed_games", json!({ "days": 21 })),
+            self.cached_list(&self.recent, 240, "recent_completed_games", json!({ "days": 21 })),
             self.open("list_arena_tables", json!({ "metaGame": META_GAME })),
-            self.open("user_names", json!({})),
+            self.directory(),
             self.ratings_book(),
         );
         let users = users?;
@@ -210,9 +285,7 @@ impl Client {
         crate::play::playing_of(&body?, &book)
     }
 
-    /// The note on a game, and the two seats. Tries the signed-in copy
-    /// first (that is the one that carries the note), then the public
-    /// copy, for a game in progress and then a finished one.
+    /// The private note and seats from the signed-in copy of a game.
     pub async fn game_notes(&self, id: &str) -> Result<GameNotes, Error> {
         let game = self.load_game(id).await?;
         let players = game.get("players").and_then(Value::as_array);
@@ -305,7 +378,8 @@ impl Client {
             self.ratings_book()
         );
         let mut games = lobby::parse_recent(&body?)?;
-        book.fill_finished(&mut games, &HashMap::new());
+        let ids = self.directory().await.map(|users| lobby::name_ids(&users)).unwrap_or_default();
+        book.fill_finished(&mut games, &ids);
         Ok(games)
     }
 
@@ -321,6 +395,10 @@ impl Client {
     /// Only the table and challenge actions offered by the lobby.
     pub async fn lobby_action(&self, action: &str, id: &str, standing: bool) -> Result<(), Error> {
         let table = json!({"tableId":id});
+        if matches!(action, "join" | "ready") {
+            let current = self.auth("get_arena_table", table.clone()).await?;
+            validate_table(&current, id)?;
+        }
         let (query, pars) = match action {
             "join" => ("join_arena_table", table),
             "leave" => ("leave_arena_table", table),
@@ -332,6 +410,9 @@ impl Client {
             _ => return Err(Error::Data("Unknown lobby action".into())),
         };
         self.auth(query, pars).await?;
+        if action == "withdraw" && standing {
+            *self.offers.lock().await = None;
+        }
         if action == "join" {
             self.set_table_pin(Some(id.to_string()));
         }
@@ -344,7 +425,11 @@ impl Client {
     /// Sends a challenge or creates an arena table. `query` is
     /// `new_challenge` or `create_arena_table`.
     pub async fn challenge(&self, query: &str, pars: &Value) -> Result<Value, Error> {
-        self.auth(query, pars.clone()).await
+        let result = self.auth(query, pars.clone()).await?;
+        if query == "new_challenge" {
+            *self.offers.lock().await = None;
+        }
+        Ok(result)
     }
 
     /// Accepts or declines a correspondence challenge (`challenge_response`).
@@ -363,6 +448,9 @@ impl Client {
             }),
         )
         .await?;
+        if standing {
+            *self.offers.lock().await = None;
+        }
         Ok(())
     }
 
@@ -370,7 +458,11 @@ impl Client {
     /// they have none. Notes about oneself are refused by the server.
     pub async fn player_note(&self, subject_id: &str) -> Result<String, Error> {
         let body = self.auth("get_player_note", json!({ "subjectId": subject_id })).await?;
-        Ok(body.get("note").and_then(Value::as_str).unwrap_or("").to_string())
+        match body.get("note") {
+            Some(Value::String(text)) => Ok(text.clone()),
+            Some(Value::Null) => Ok(String::new()),
+            _ => Err(Error::Data("Missing player note response.".into())),
+        }
     }
 
     /// Saves or, with an empty note, clears that note. The limit is
@@ -516,10 +608,10 @@ impl Client {
         Ok(Ratings::parse(&value))
     }
 
-    /// `get_game` for a note. The authenticated document is preferred,
-    /// because the note is not on the public one.
+    /// Only a signed-in read can distinguish an empty note from a failed login.
+    /// AP checks completed games too when cbit is zero.
     async fn load_game(&self, id: &str) -> Result<Value, Error> {
-        let body = self.load_raw(id).await?;
+        let body = self.auth("get_game", json!({"metaGame":META_GAME, "id":id,"cbit":0})).await?;
         game_body(body).ok_or_else(|| Error::Data("the game was not found".into()))
     }
 
@@ -691,6 +783,16 @@ fn lone_message_error(value: &Value) -> bool {
     !message.to_ascii_lowercase().contains("success")
 }
 
+fn validate_table(table: &Value, id: &str) -> Result<(), Error> {
+    if table["metaGame"] != META_GAME || table["tableId"] != id || !table["variants"].is_array() {
+        return Err(Error::Data("This Arimaa table is no longer available.".into()));
+    }
+    if table["variants"].as_array().is_some_and(|v| v.iter().any(|item| item == "free")) {
+        return Err(Error::Data("Free setup is correspondence only.".into()));
+    }
+    Ok(())
+}
+
 fn table_id(body: &Value) -> Option<String> {
     let table = body.get("table").filter(|v| !v.is_null());
     let source = table.unwrap_or(body);
@@ -769,6 +871,15 @@ mod tests {
         ] {
             assert!(rpc_response(StatusCode::OK, malformed, None).is_err());
         }
+    }
+
+    #[test]
+    fn recheck_arena_table_before_joining_or_readying() {
+        let mut table = json!({"tableId":"a","metaGame":"arimaa","variants":[]});
+        assert!(validate_table(&table, "a").is_ok());
+        assert!(validate_table(&table, "b").is_err());
+        table["variants"] = json!(["free", "dicey"]);
+        assert!(validate_table(&table, "a").is_err());
     }
 
     #[test]

@@ -4,7 +4,11 @@
   import Matchup from '../gameroom/Matchup.svelte';
   import { abstractplay as ap } from './store.svelte';
 
-  let { game: g, mine = false }: { game: ApGameView | ApFinishedView; mine?: boolean } = $props();
+  let {
+    game: g,
+    mine = false,
+    review = false,
+  }: { game: ApGameView | ApFinishedView; mine?: boolean; review?: boolean } = $props();
   const turn = $derived(
     mine &&
       'goldToMove' in g &&
@@ -12,7 +16,7 @@
       (g.goldToMove ? ap.isMe(g.goldId, g.gold) : ap.isMe(g.silverId, g.silver)),
   );
   const meta = $derived.by(() => {
-    const moves = g.moves ? `${g.moves} move${g.moves === 1 ? '' : 's'}` : '';
+    const moves = g.moves || 'result' in g ? `${g.moves} move${g.moves === 1 ? '' : 's'}` : '';
     if ('result' in g)
       return [
         g.result,
@@ -63,9 +67,6 @@
     >
   {:else if mine}
     <button class:primary={turn} disabled={ap.busy} onclick={() => ap.playGame(g.id)}>Play</button>
-    <button class="subtle" title="Open a static record" disabled={ap.busy} onclick={() => ap.openGame(g.id, false)}
-      >Review</button
-    >
   {:else}
     <button
       class="open"
@@ -73,6 +74,11 @@
       disabled={ap.busy}
       onclick={() => ap.playGame(g.id, true)}>Watch</button
     >
+    {#if review}
+      <button class="subtle" title="Open a static record" disabled={ap.busy} onclick={() => ap.openGame(g.id, false)}
+        >Review</button
+      >
+    {/if}
   {/if}
 </li>
 

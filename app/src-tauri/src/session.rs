@@ -150,6 +150,7 @@ struct Match {
     /// In a game with a remote side, whether the server has stopped the
     /// clock (before the game starts).
     clock_stopped: bool,
+    step_limit: Option<u8>,
     /// In a game with a remote side, each side's reserve as last reported
     /// while it wasn't moving. On a side's turn arimaa.com reports only
     /// the reserve the turn can use under a maximum turn time, so this
@@ -505,7 +506,7 @@ type IdMap = [Option<PieceId>; 64];
 fn id_base(color: Color) -> PieceId {
     match color {
         Color::Gold => 0,
-        Color::Silver => 16,
+        Color::Silver => 64,
     }
 }
 
@@ -932,6 +933,8 @@ impl Session {
             game_id: self
                 .tag("GameId")
                 .filter(|_| howdah_db::source_for_site(self.tag("Site").as_deref()) == howdah_db::ARIMAA_COM),
+            free_setup: self.tree.free_setup(),
+            step_limit: self.matchup.as_ref().and_then(|m| m.step_limit),
             abstract_play_id: self.tag("GameId").filter(|_| self.is_abstract_play_site()),
             abstract_play_dev: self.tag("Site").and_then(|s| howdah_db::site_host(&s)).is_some_and(|host| {
                 host == "dev.abstractplay.com" || host.ends_with(".dev.abstractplay.com")
@@ -1377,6 +1380,7 @@ impl Session {
             takeback: None,
             takeback_requests: true,
             clock_stopped: false,
+            step_limit: None,
             idle_reserves: [None; 2],
         };
         matchup.turn_starts.insert(GameTree::ROOT, matchup.turn_start(now));
@@ -1810,6 +1814,19 @@ impl Session {
         m.outgoing = None;
         self.refresh();
         Ok(())
+    }
+
+    /// Apply server-specific setup rules before receiving either setup.
+    pub fn enable_free_setup(&mut self) {
+        self.tree.enable_free_setup();
+        self.setup_draft = None;
+        self.refresh();
+    }
+
+    pub fn set_step_limit(&mut self, limit: Option<u8>) {
+        if let Some(m) = &mut self.matchup {
+            m.step_limit = limit;
+        }
     }
 
     /// Sets the clocks to what the server reports, in a game with a remote
@@ -3284,6 +3301,11 @@ impl Session {
         if self.tree[self.cursor_node()].is_terminal() {
             return Err(ApiError::state("the game is over"));
         }
+        if self.cursor_node() == self.live()
+            && let Some(limit) = self.matchup.as_ref().and_then(|m| m.step_limit)
+        {
+            return Ok(TurnBuilder::with_limit(self.cursor_position(), usize::from(limit)));
+        }
         Ok(TurnBuilder::new(self.cursor_position()))
     }
 
@@ -3543,6 +3565,13 @@ impl Session {
             }
             return self.play_plan();
         };
+        if self.plays_live()
+            && let Some(limit) = self.matchup.as_ref().and_then(|m| m.step_limit)
+            && tb.steps().len() > usize::from(limit)
+        {
+            self.turn = Some(tb);
+            return Err(ApiError::illegal("this turn exceeds the server's step limit"));
+        }
         if let Err(e) = tb.can_finish() {
             self.turn = Some(tb);
             return Err(ApiError::illegal(e));
@@ -3617,7 +3646,14 @@ impl Session {
         {
             return None;
         }
-        self.line.get(ply + 1).copied().filter(|_| self.line.get(ply) == Some(&live))
+        let node = self.line.get(ply + 1).copied().filter(|_| self.line.get(ply) == Some(&live))?;
+        if let Some(limit) = self.matchup.as_ref()?.step_limit
+            && let Some(Move::Steps(steps)) = self.tree[node].mv()
+            && steps.len() > usize::from(limit)
+        {
+            return None;
+        }
+        Some(node)
     }
 
     /// Plays [`Session::plan_to_play`].
@@ -3638,6 +3674,9 @@ impl Session {
     /// Where a setup draft for `side` starts: the chosen default, else
     /// arimaa.com's.
     fn draft_start(&self, side: Color) -> Vec<Placement> {
+        if self.tree.free_setup() {
+            return Vec::new();
+        }
         self.default_setup
             .as_deref()
             .and_then(|key| parse_setup_key(side, key))
@@ -3663,6 +3702,25 @@ impl Session {
             }
             None => Ok(false),
         }
+    }
+
+    /// Place, replace or erase one of the mover's pieces during Free setup.
+    pub fn free_setup_place(
+        &mut self,
+        square: Square,
+        kind: Option<howdah_arimaa::PieceKind>,
+    ) -> Result<(), ApiError> {
+        self.require_input()?;
+        if !self.tree.free_setup() || self.cursor_position().piece_at(square).is_some() {
+            return Err(ApiError::illegal("choose an empty square or one of your own pieces"));
+        }
+        let side = self.cursor_position().side_to_move();
+        let draft = self.setup_draft.as_mut().ok_or_else(|| ApiError::state("no setup is being arranged"))?;
+        draft.retain(|p| p.square != square);
+        if let Some(kind) = kind {
+            draft.push(Placement { piece: howdah_arimaa::Piece::new(side, kind), square });
+        }
+        Ok(())
     }
 
     /// Swaps two pieces in the setup draft.
@@ -3698,6 +3756,9 @@ impl Session {
     /// a square its kind keeps stays; the rest slide to their new squares,
     /// keeping their ids.
     pub fn setup_set(&mut self, key: &str) -> Result<Vec<AnimStep>, ApiError> {
+        if self.tree.free_setup() {
+            return Err(ApiError::illegal("use the Free setup piece selector"));
+        }
         self.require_input()?;
         let Some(draft) = &mut self.setup_draft else {
             return Err(ApiError::state("no setup is being arranged"));
@@ -3735,17 +3796,19 @@ impl Session {
 
     pub fn commit_setup(&mut self) -> Result<(), ApiError> {
         self.require_input()?;
-        let Some(draft) = self.setup_draft.take() else {
+        let Some(draft) = self.setup_draft.clone() else {
             return Err(ApiError::state("no setup is being arranged"));
         };
         let parent = self.cursor_node();
         if !self.plays_live() || self.server_game() {
             let node = self.tree.add_setup(parent, draft).map_err(ApiError::illegal)?;
+            self.setup_draft = None;
             if self.plays_live() {
                 self.send(node);
             }
             self.show(node);
         } else if self.clock_move(Instant::now()) {
+            self.setup_draft = None;
             let node = self.tree.add_setup(parent, draft).map_err(ApiError::illegal)?;
             self.play_live(node);
             self.show(node);
@@ -5361,6 +5424,30 @@ mod tests {
         let result = GameResult { winner: Color::Silver, reason: WinReason::Timeout };
         s.finish_remote(g, result, None).unwrap();
         assert_eq!(s.view().live_label, None, "the game is over");
+    }
+
+    #[test]
+    fn free_setup_can_be_corrected_before_sending() {
+        use howdah_arimaa::PieceKind;
+        let mut s = test_session();
+        s.start_match([Player::Human, remote("opponent")], [None, None], false);
+        s.enable_free_setup();
+        s.free_setup_place(sq("d5"), Some(PieceKind::Dog)).unwrap();
+        assert!(s.commit_setup().is_err());
+        s.free_setup_place(sq("a4"), Some(PieceKind::Rabbit)).unwrap();
+        s.commit_setup().unwrap();
+        let text = s.outgoing_move().unwrap().text;
+        assert!(text.contains("Dd5") && text.contains("Ra4"));
+    }
+
+    #[test]
+    fn live_roll_limits_move_input() {
+        let (mut s, _) = human_vs_remote();
+        s.set_step_limit(Some(1));
+        s.try_step(sq("e2"), sq("e3")).unwrap();
+        assert!(s.try_step(sq("e3"), sq("e4")).is_err());
+        s.commit_turn(false).unwrap();
+        assert_eq!(s.outgoing_move().unwrap().text, "Ee2n");
     }
 
     #[test]

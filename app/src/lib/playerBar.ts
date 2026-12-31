@@ -8,7 +8,7 @@ export function barProps(view: SessionView, side: Color) {
   return {
     side,
     name: player?.name ?? view.tagNames[i] ?? (side === 'gold' ? 'Gold' : 'Silver'),
-    rating: view.tagRatings[i],
+    rating: view.tagRatings[i] ?? (view.gameInfo?.abstractPlayId ? 'Rating unavailable' : null),
     engine: player?.kind === 'engine',
     // The live clock, or the clocks after the shown move once the game is over.
     clock: view.shownClock,

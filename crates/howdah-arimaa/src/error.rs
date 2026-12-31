@@ -75,6 +75,8 @@ pub enum CommitError {
 /// Why a setup move is invalid.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum SetupError {
+    #[error("place at least one rabbit and keep rabbits off their goal rank")]
+    FreeRabbits,
     #[error("{0} belongs to the other side")]
     WrongColor(Piece),
     #[error("{0} is not on a home rank")]

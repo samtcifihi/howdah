@@ -59,7 +59,7 @@
     </div>
     {#if !ap.lobby}<p class="empty">…</p>
     {:else if !online.length}<p class="empty">
-        {filter.trim() ? 'No player matches.' : 'No Arimaa players seen in the last ten minutes.'}
+        {filter.trim() ? 'No player matches.' : 'No players seen in the last ten minutes.'}
       </p>
     {:else}<ul class="list scroll" aria-label="Players online">
         {#each online as p (p.id)}{@render row(p)}{/each}

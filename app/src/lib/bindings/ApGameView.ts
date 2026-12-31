@@ -3,7 +3,11 @@
 /**
  * A game in progress on abstractplay.com.
  */
-export type ApGameView = { id: string, gold: string, silver: string, goldId: string, silverId: string, goldClock: string | null, silverClock: string | null, goldToMove: boolean | null, variants: string, moves: number, 
+export type ApGameView = { id: string, gold: string, silver: string, goldId: string, silverId: string, goldClock: string | null, silverClock: string | null, 
+/**
+ * Unrounded seat clocks for ordering the player's games.
+ */
+goldMs: number | null, silverMs: number | null, goldToMove: boolean | null, variants: string, moves: number, 
 /**
  * The seat's rating for this game's variants, as Abstract Play prints it.
  */

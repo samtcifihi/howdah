@@ -178,7 +178,7 @@ has new versions, and [CHANGELOG.md](CHANGELOG.md) what changed.
   and play. Ratings are the ones from Abstract Play's daily statistics.
   Play sits you at a game and sends your moves. A game note is under
   Annotate; click a player's name for a note on them. In-game chat counts
-  toward 4000 characters. The Chat room button opens the Abstract Play
+  toward 4000 characters. The Discord button opens the Abstract Play
   Discord.
 - **Play an engine:** install Sharp and Clew from *Home* (or any engine from
   *Engines*), then start a *New game* with an engine on one side.

@@ -115,6 +115,7 @@ impl Route {
 /// finishes a push or a pull can't itself start a pull.
 #[derive(Clone, Debug)]
 pub struct TurnBuilder {
+    limit: usize,
     start: Position,
     pos: Position,
     steps: Vec<TurnStep>,
@@ -122,7 +123,17 @@ pub struct TurnBuilder {
 
 impl TurnBuilder {
     pub fn new(start: &Position) -> TurnBuilder {
-        TurnBuilder { start: start.clone(), pos: start.clone(), steps: Vec::new() }
+        Self::with_limit(start, MAX_STEPS)
+    }
+
+    /// A server may grant fewer steps, e.g. a die roll in Dicey Moves.
+    pub fn with_limit(start: &Position, limit: usize) -> TurnBuilder {
+        TurnBuilder {
+            limit: limit.clamp(1, MAX_STEPS),
+            start: start.clone(),
+            pos: start.clone(),
+            steps: Vec::new(),
+        }
     }
 
     pub fn start(&self) -> &Position {
@@ -139,7 +150,7 @@ impl TurnBuilder {
     }
 
     pub fn steps_left(&self) -> usize {
-        MAX_STEPS - self.steps.len()
+        self.limit - self.steps.len()
     }
 
     /// What decides the steps and turns that can follow from here (the
@@ -170,7 +181,7 @@ impl TurnBuilder {
     fn check(&self, step: Step) -> Result<(StepKind, Pending), StepError> {
         let pos = &self.pos;
         let mover = pos.side_to_move();
-        if self.steps.len() >= MAX_STEPS {
+        if self.steps.len() >= self.limit {
             return Err(StepError::TurnFull);
         }
         let piece = pos.piece_at(step.from).ok_or(StepError::NoPiece(step.from))?;

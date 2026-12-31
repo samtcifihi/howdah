@@ -1833,6 +1833,10 @@ pub struct GameInfoView {
     pub abstract_play_id: Option<String>,
     /// Notes should only use the server the game was opened from.
     pub abstract_play_dev: bool,
+    /// Free placement instead of the two standard home ranks.
+    pub free_setup: bool,
+    /// Server allowance on the current live turn, if restricted.
+    pub step_limit: Option<u8>,
 }
 
 /// A part of a chat room message.
@@ -2782,6 +2786,11 @@ pub struct ApGameView {
     pub silver_id: String,
     pub gold_clock: Option<String>,
     pub silver_clock: Option<String>,
+    /// Unrounded seat clocks for ordering the player's games.
+    #[ts(type = "number | null")]
+    pub gold_ms: Option<i64>,
+    #[ts(type = "number | null")]
+    pub silver_ms: Option<i64>,
     pub gold_to_move: Option<bool>,
     pub variants: String,
     pub moves: u32,

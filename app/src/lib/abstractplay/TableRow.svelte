@@ -1,7 +1,11 @@
 <script lang="ts">
   import type { ApTableView } from '../bindings/ApTableView';
   import { abstractplay as ap } from './store.svelte';
-  let { table: t, watchOnly = false }: { table: ApTableView; watchOnly?: boolean } = $props();
+  let {
+    table: t,
+    watchOnly = false,
+    review = false,
+  }: { table: ApTableView; watchOnly?: boolean; review?: boolean } = $props();
   const mine = $derived(!watchOnly && ap.myTable?.id === t.id);
   const host = $derived(t.hostId === ap.userId);
   const invitation = $derived(!t.open && ap.userId != null && t.inviteId === ap.userId);
@@ -30,6 +34,7 @@
   </span>
   {#if playing}
     <button disabled={ap.busy} onclick={() => ap.playGame(t.id, !mine)}>{mine ? 'Play' : 'Watch'}</button>
+    {#if review}<button class="subtle" disabled={ap.busy} onclick={() => ap.openGame(t.id, false)}>Review</button>{/if}
   {:else if mine}
     {#if t.status === 'seated'}
       <button

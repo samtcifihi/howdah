@@ -64,6 +64,43 @@ pub fn apply_setup(pos: &Position, placements: &[Placement]) -> Result<Position,
     Ok(next)
 }
 
+/// Free setup allows any inventory on vacant squares. Traps only
+/// become active once both sides have placed their pieces.
+pub(crate) fn apply_free_setup(pos: &Position, placements: &[Placement]) -> Result<Position, SetupError> {
+    let side = pos.side_to_move();
+    let mut next = pos.clone();
+    let mut rabbit = false;
+    for p in placements {
+        if p.piece.color != side {
+            return Err(SetupError::WrongColor(p.piece));
+        }
+        if next.piece_at(p.square).is_some() {
+            return Err(SetupError::DuplicateSquare(p.square));
+        }
+        if p.piece.kind == PieceKind::Rabbit {
+            if p.square.rank() == side.goal_rank() {
+                return Err(SetupError::FreeRabbits);
+            }
+            rabbit = true;
+        }
+        next.set(p.square, Some(p.piece));
+    }
+    if !rabbit {
+        return Err(SetupError::FreeRabbits);
+    }
+    if side == Color::Silver {
+        for sq in crate::TRAPS {
+            if let Some(piece) = next.piece_at(sq)
+                && !sq.neighbors().any(|n| next.piece_at(n).is_some_and(|p| p.color == piece.color))
+            {
+                next.set(sq, None);
+            }
+        }
+    }
+    next.set_side_to_move(side.opponent());
+    Ok(next)
+}
+
 /// The default setups' keys ([`parse_setup_key`]), gold's then
 /// silver's: arimaa.com's, all rabbits back with `DHC` `EM` `CHD` in
 /// front, gold's elephant on d2 and silver's on e7, the same setup turned

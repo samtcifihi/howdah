@@ -48,7 +48,11 @@ pub struct Playing {
     pub reserves_ms: [i64; 2],
     /// The side to move's clock is paused (a vacation, a held arena clock).
     pub clock_paused: bool,
+    pub waiting: bool,
     pub moves: Vec<String>,
+    pub times: Vec<Option<std::time::Duration>>,
+    pub step_limit: Option<u8>,
+    pub turn_elapsed_ms: i64,
     /// Frames in the server's stack, which is the `moveNumber` of the next
     /// move (the initial position counts).
     pub stack_len: usize,
@@ -73,6 +77,23 @@ pub fn playing_of(body: &Value, ratings: &Ratings) -> Result<Playing, Error> {
     let silver_id = player_field(&players, 1, "id");
     let variants = strings(game.get("variants"));
     let side = side_to_move(game, &played);
+    let live = text(game, "playMode") == Some("arena");
+    let now = flex_i64(game.get("clockDisplayServerTime"));
+    let start = flex_i64(game.get("arenaClockStartAt"));
+    let waiting = live && played.moves.is_empty() && start.is_none_or(|t| now.is_none_or(|now| now < t));
+    let origin = if live && played.moves.is_empty() { start } else { flex_i64(game.get("lastMoveTime")) };
+    let elapsed = now.zip(origin).map_or(0, |(now, then)| now.saturating_sub(then).max(0));
+    let mut reserves_ms = [remaining_ms(players.first()), remaining_ms(players.get(1))];
+    // Effective time is already adjusted. Older documents may only
+    // supply the bank as it stood at the beginning of this turn.
+    let paused = waiting || player_flag(&players, side, "clockPaused");
+    if !paused
+        && !flagged_over(game)
+        && let Some(p) = players.get(side.index())
+        && flex_i64(p.get("effectiveRemainingMs")).is_none()
+    {
+        reserves_ms[side.index()] = reserves_ms[side.index()].saturating_sub(elapsed).max(0);
+    }
     Ok(Playing {
         id: text(game, "id").unwrap_or("").to_string(),
         gold,
@@ -82,10 +103,14 @@ pub fn playing_of(body: &Value, ratings: &Ratings) -> Result<Playing, Error> {
         gold_rating: ratings.text_for(&gold_id, &variants),
         silver_rating: ratings.text_for(&silver_id, &variants),
         variants: variants.clone(),
-        live: text(game, "playMode") == Some("arena"),
+        live,
         rated: game.get("rated").and_then(Value::as_bool).unwrap_or(false),
-        reserves_ms: [remaining_ms(players.first()), remaining_ms(players.get(1))],
-        clock_paused: player_flag(&players, side, "clockPaused"),
+        reserves_ms,
+        turn_elapsed_ms: elapsed,
+        times: played.times,
+        step_limit: played.step_limit,
+        waiting,
+        clock_paused: paused,
         moves: played.moves,
         stack_len: played.stack_len,
         start: played.start,
@@ -155,8 +180,10 @@ fn remaining_ms(player: Option<&Value>) -> i64 {
     flex_i64(player.get("effectiveRemainingMs")).or_else(|| flex_i64(player.get("time"))).unwrap_or(0).max(0)
 }
 
-fn clock_label(game: &Value) -> String {
-    if let Some(start) = flex_u32(game.get("clockStart")) {
+pub(crate) fn clock_label(game: &Value) -> String {
+    if text(game, "playMode") != Some("arena")
+        && let Some(start) = flex_u32(game.get("clockStart"))
+    {
         let inc = flex_u32(game.get("clockInc")).unwrap_or(0);
         let max = flex_u32(game.get("clockMax")).unwrap_or(start);
         return format_clock(start, inc, max);
@@ -165,7 +192,7 @@ fn clock_label(game: &Value) -> String {
         let start = flex_u32(clock.get("startSec")).unwrap_or(0);
         let inc = flex_u32(clock.get("incSec")).unwrap_or(0);
         if start > 0 || inc > 0 {
-            return format!("{start}+{inc}");
+            return format!("{}+{inc}", start / 60);
         }
     }
     text(game, "timeControl").unwrap_or("").to_string()
@@ -268,6 +295,20 @@ mod tests {
         assert_eq!(playing.reserves_ms[1], 403_177_586);
         assert_eq!(playing.gold, "Girolamo Cardano");
         assert!(!playing.clock_paused);
+    }
+
+    #[test]
+    fn arena_uses_its_own_clock_and_server_timestamp() {
+        let mut g = json_fixture(include_str!("../tests/fixtures/std-game.json"));
+        g["clockStart"] = json!(0);
+        g["playMode"] = json!("arena");
+        g["arenaClock"] = json!({"startSec":300,"incSec":3});
+        g["clockDisplayServerTime"] = json!(8000);
+        g["lastMoveTime"] = json!(2000);
+        let game = playing_of(&g, &Ratings::default()).unwrap();
+        assert_eq!(game.clock, "5+3");
+        assert_eq!(game.turn_elapsed_ms, 6000);
+        assert!(game.live && !game.clock_paused);
     }
 
     #[test]

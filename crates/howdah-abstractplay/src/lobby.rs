@@ -134,7 +134,7 @@ pub struct DirectoryPlayer {
     pub last_seen_ms: Option<i64>,
     pub id: String,
     pub name: String,
-    /// Seen in the last week, or named on a current or recent Arimaa game.
+    /// Seen in the last week. The client adds players from completed games.
     pub recent: bool,
     pub country: String,
     /// The default-variants rating, when the daily file has one. Filled
@@ -169,8 +169,8 @@ pub fn snapshot(
 ) -> Result<LobbySnapshot, Error> {
     let challenges = parse_challenges(as_array(challenges)?);
     let current = parse_current(as_array(current)?);
-    let mut recent = parse_recent(recent)?;
-    recent.truncate(40);
+    let recent = parse_recent(recent)?;
+
     let mut tables = parse_tables(tables)?;
     let names: std::collections::HashMap<_, _> =
         as_array(users)?.iter().filter_map(|p| Some((text(p, "id")?, text(p, "name")?))).collect();
@@ -181,15 +181,6 @@ pub fn snapshot(
         }
     }
     let users = as_array(users)?;
-    let mut played = std::collections::BTreeSet::new();
-    for game in current.iter() {
-        played.insert(game.gold.name.to_lowercase());
-        played.insert(game.silver.name.to_lowercase());
-    }
-    for game in recent.iter() {
-        played.insert(game.gold.to_lowercase());
-        played.insert(game.silver.to_lowercase());
-    }
     let mut online = Vec::new();
     let mut suggestions = Vec::new();
     for user in users {
@@ -201,18 +192,13 @@ pub fn snapshot(
         if name.is_empty() || id.is_empty() {
             continue;
         }
-        let stars_arimaa = user
-            .get("stars")
-            .and_then(Value::as_array)
-            .is_some_and(|stars| stars.iter().any(|s| s.as_str() == Some("arimaa")));
         let last = user
             .get("lastSeen")
             .and_then(Value::as_i64)
             .or_else(|| user.get("lastSeen").and_then(Value::as_u64).map(|n| n as i64));
         let age = last.map(|t| now_ms.saturating_sub(t));
         let seen_week = age.is_some_and(|age| (0..=SUGGEST_WINDOW_MS).contains(&age));
-        let in_games = played.contains(&name.to_lowercase());
-        if (stars_arimaa || in_games) && age.is_some_and(|age| (0..ONLINE_WINDOW_MS).contains(&age)) {
+        if age.is_some_and(|age| (0..ONLINE_WINDOW_MS).contains(&age)) {
             online.push(OnlinePlayer {
                 id: id.clone(),
                 name: name.clone(),
@@ -226,7 +212,7 @@ pub fn snapshot(
             id,
             name,
             country: text(user, "country").unwrap_or("").to_string(),
-            recent: seen_week || in_games,
+            recent: seen_week,
             rating: None,
             rd: None,
         });
@@ -402,7 +388,7 @@ pub(crate) fn parse_recent(value: &Value) -> Result<Vec<FinishedGame>, Error> {
     Ok(out)
 }
 
-fn parse_tables(value: &Value) -> Result<Vec<LiveTable>, Error> {
+pub(crate) fn parse_tables(value: &Value) -> Result<Vec<LiveTable>, Error> {
     let list: &[Value] = value
         .get("tables")
         .and_then(Value::as_array)

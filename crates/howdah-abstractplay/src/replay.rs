@@ -15,13 +15,13 @@
 
 use std::collections::HashMap;
 
-use howdah_arimaa::{Color, Dir, Game, GameRecord, GameResult, Piece, Square, WinReason};
+use howdah_arimaa::{Color, Dir, GameRecord, GameResult, GameTree, Piece, Square, WinReason};
 use serde_json::Value;
 
-use crate::clock::format_clock;
 use crate::error::Error;
 use crate::lobby::variant_label;
 use crate::ratings::Ratings;
+use std::time::Duration;
 
 /// The Howdah record of `game`, which is either a `get_game` document's
 /// `game` object or that object already unwrapped. The record round-trips
@@ -43,15 +43,8 @@ pub fn record_from_game(game: &Value, ratings: &Ratings, site: &str) -> Result<S
         return Err(Error::Data("the game has no move stack".into()));
     }
 
-    let mut played = replay(frames)?;
-    if played.result().is_none()
-        && let Some(result) = external_result(game, &state)
-    {
-        // A resignation or a timeout is the server's, not the position's.
-        let _ = played.end_game(result);
-    }
-
-    let mut record = GameRecord::parse(&played.to_record()).map_err(|e| Error::Data(e.to_string()))?;
+    let tree = replay(frames, game, &state)?;
+    let mut record = GameRecord { tree, tags: Vec::new() };
     record.set_tag("Site", site);
     if !id.is_empty() {
         record.set_tag("GameId", id);
@@ -70,10 +63,11 @@ pub fn record_from_game(game: &Value, ratings: &Ratings, site: &str) -> Result<S
     if !variants.is_empty() {
         record.set_tag("Variant", variant_label(&variants));
     }
-    if let Some(clock) = clock_tag(game) {
+    let clock = crate::play::clock_label(game);
+    if !clock.is_empty() {
         record.set_tag("TimeControl", clock);
     }
-    if let Some(result) = played.result() {
+    if let Some(result) = record.tree.main_game().result() {
         record.set_tag("Result", result_tag(result.winner));
         record.set_tag("ResultCode", result.reason.letter().to_string());
     } else if let Some(winner) = winner_color(game.get("winner").or_else(|| state.get("winner"))) {
@@ -94,16 +88,18 @@ pub fn played(game: &Value) -> Result<Played, Error> {
     if frames.is_empty() {
         return Err(Error::Data("the game has no move stack".into()));
     }
-    let mut game_played = replay(frames)?;
-    if game_played.result().is_none()
-        && let Some(result) = external_result(game, &state)
-    {
-        let _ = game_played.end_game(result);
-    }
+    let tree = replay(frames, game, &state)?;
+    let game_played = tree.main_game();
+    let times = tree.main_line().into_iter().skip(1).map(|id| tree[id].annotation().elapsed()).collect();
+    let die = frames.last().and_then(|frame| frame["die"]["steps"].as_u64()).filter(|n| (1..=4).contains(n));
+    let opening = frames.len() == 1 && game_played.start_position().is_some();
+    let step_limit = die.map(|n| n as u8).or(opening.then_some(2));
     let start = game_played.start_position().cloned();
     let start_move = if start.is_some() { 2 } else { 0 };
     let side = game_played.result().is_none().then(|| game_played.current_position().side_to_move());
     Ok(Played {
+        times,
+        step_limit,
         moves: game_played.moves().iter().map(|m| m.notation()).filter(|n| n != "pass").collect(),
         start,
         start_move,
@@ -116,6 +112,8 @@ pub fn played(game: &Value) -> Result<Played, Error> {
 /// What [`played`] read off a game.
 #[derive(Clone, Debug)]
 pub struct Played {
+    pub times: Vec<Option<Duration>>,
+    pub step_limit: Option<u8>,
     pub moves: Vec<String>,
     pub start: Option<howdah_arimaa::Position>,
     /// `2` when `start` is set (Endless Endgame's first step is `2g` or
@@ -127,40 +125,71 @@ pub struct Played {
     pub side: Option<Color>,
 }
 
-fn replay(frames: &[Value]) -> Result<Game, Error> {
+fn timestamp(frame: &Value) -> Option<i64> {
+    let value = frame.get("_timestamp")?;
+    value
+        .as_i64()
+        .or_else(|| chrono::DateTime::parse_from_rfc3339(value.as_str()?).ok().map(|t| t.timestamp_millis()))
+}
+
+fn replay(frames: &[Value], game: &Value, state: &Value) -> Result<GameTree, Error> {
     let start_board = board_of(&frames[0])?;
     let start_side = player_color(flex_player(&frames[0], "currplayer")?)?;
     let start = position_of(&start_board, start_side)?;
-    let mut game = if start_board.is_empty() && start_side == Color::Gold {
-        Game::new()
+    let mut tree = if start_board.is_empty() && start_side == Color::Gold {
+        GameTree::new()
     } else {
         // Set positions are after the setups, so the first step is move 2.
-        Game::from_position(start, 2).map_err(|e| Error::Data(e.to_string()))?
+        GameTree::from_position(start, 2).map_err(|e| Error::Data(e.to_string()))?
     };
 
+    if strings(game.get("variants")).iter().any(|v| v == "free") {
+        tree.enable_free_setup();
+    }
+    tree.set_repetition_immobilization(false);
+    let mut at = GameTree::ROOT;
     for (i, frame) in frames.iter().enumerate().skip(1) {
         let results = frame.get("_results").and_then(Value::as_array);
         let Some(results) = results else { continue };
-        let notation = notation_of(game.current_position(), results)
-            .map_err(|e| Error::Data(format!("ply {i}: {e}")))?;
+        let notation =
+            notation_of(tree[at].position(), results).map_err(|e| Error::Data(format!("ply {i}: {e}")))?;
         if notation.is_empty() {
             continue;
         }
-        game.play_notation(&notation).map_err(|e| Error::Data(format!("ply {i} ({notation}): {e}")))?;
+        at = tree
+            .add_notation(at, &notation)
+            .map_err(|e| Error::Data(format!("ply {i} ({notation}): {e}")))?;
+        // Arena's first clock starts only after both boards are ready.
+        let start = if i == 1 && text(game, "playMode") == Some("arena") {
+            game["arenaClockStartAt"].as_i64()
+        } else {
+            timestamp(&frames[i - 1])
+        };
+        if let Some((before, after)) = start.zip(timestamp(frame))
+            && let Ok(ms) = u64::try_from(after.saturating_sub(before))
+            && let Ok(note) = tree.annotation_mut(at)
+        {
+            note.set_elapsed_ms(Duration::from_millis(ms));
+        }
         if let Some(server) = frame.get("board") {
             let side = flex_player(frame, "currplayer")
                 .ok()
                 .and_then(|p| player_color(p).ok())
-                .unwrap_or(game.current_position().side_to_move());
+                .unwrap_or(tree[at].position().side_to_move());
             let expected = position_of(&board_of_value(server)?, side)?;
-            if !game.current_position().same_board(&expected) {
+            if !tree[at].position().same_board(&expected) {
                 return Err(Error::Data(format!(
                     "ply {i} ({notation}) did not land on the server's position"
                 )));
             }
         }
     }
-    Ok(game)
+    if tree[at].result().is_none()
+        && let Some(result) = external_result(game, state)
+    {
+        tree.end_line(at, result).map_err(|e| Error::Data(e.to_string()))?;
+    }
+    Ok(tree)
 }
 
 fn notation_of(start: &howdah_arimaa::Position, results: &[Value]) -> Result<String, Error> {
@@ -175,6 +204,8 @@ fn notation_of(start: &howdah_arimaa::Position, results: &[Value]) -> Result<Str
                 let sq = square(field(result, "where")?)?;
                 let piece = Piece::from_letter(what.chars().next().unwrap_or('?'))
                     .ok_or_else(|| Error::Data(format!("unknown piece {what:?}")))?;
+                // AP writes uppercase piece kinds for both hands.
+                let piece = Piece::new(start.side_to_move(), piece.kind);
                 places.push(format!("{piece}{sq}"));
                 board.insert(sq, piece);
             }
@@ -192,7 +223,8 @@ fn notation_of(start: &howdah_arimaa::Position, results: &[Value]) -> Result<Str
                 board.insert(to, piece);
             }
             // Howdah applies the trap itself and accepts a missing token.
-            "destroy" | "eog" | "winners" => {}
+            "destroy" | "eog" | "winners" | "roll" | "announce" | "resigned" | "timeout" | "draw"
+            | "drawagreed" => {}
             "" => return Err(Error::Data("a step has no type".into())),
             other => return Err(Error::Data(format!("unknown step type {other:?}"))),
         }
@@ -220,10 +252,25 @@ fn external_result(game: &Value, state: &Value) -> Option<GameResult> {
     let winner = winner_color(game.get("winner").or_else(|| state.get("winner")))?;
     let kind = game.get("gameEndKind").and_then(Value::as_str).unwrap_or("");
     let reason = match kind {
-        "resign" | "resignation" => WinReason::Resignation,
+        "resign" | "resigned" | "resignation" => WinReason::Resignation,
         "timeout" | "time" | "timeloss" => WinReason::Timeout,
         "abandon" | "abandoned" | "forfeit" => WinReason::Forfeit,
-        _ => return None,
+        _ => {
+            let results = state["stack"].as_array()?.last()?["_results"].as_array()?;
+            let has = |kind: &str| results.iter().any(|r| r["type"] == kind);
+            if has("resigned") {
+                WinReason::Resignation
+            } else if has("timeout") {
+                WinReason::Timeout
+            }
+            // A roll of one can leave a player with only pushes available.
+            // Standard Arimaa would still allow a move in that position.
+            else if has("eog") && strings(game.get("variants")).iter().any(|v| v == "dicey") {
+                WinReason::Immobilization
+            } else {
+                return None;
+            }
+        }
     };
     Some(GameResult { winner, reason })
 }
@@ -243,13 +290,6 @@ fn winner_color(value: Option<&Value>) -> Option<Color> {
         [2] => Some(Color::Silver),
         _ => None,
     }
-}
-
-fn clock_tag(game: &Value) -> Option<String> {
-    let start = flex_u32(game.get("clockStart"))?;
-    let inc = flex_u32(game.get("clockInc")).unwrap_or(0);
-    let max = flex_u32(game.get("clockMax")).unwrap_or(start);
-    Some(format_clock(start, inc, max))
 }
 
 fn player_id(players: &[Value], index: usize) -> String {
@@ -327,14 +367,6 @@ fn flex_player(value: &Value, key: &str) -> Result<u8, Error> {
     }
 }
 
-fn flex_u32(value: Option<&Value>) -> Option<u32> {
-    match value? {
-        Value::Number(n) => n.as_u64().map(|n| n as u32),
-        Value::String(s) => s.parse().ok(),
-        _ => None,
-    }
-}
-
 fn square(text: &str) -> Result<Square, Error> {
     text.parse().map_err(|_| Error::Data(format!("invalid square {text:?}")))
 }
@@ -380,6 +412,49 @@ mod tests {
         assert!(record.contains("1g "), "{record}");
         // Still in the setups: silver has not placed.
         assert!(!record.contains("1s "), "{record}");
+    }
+
+    #[test]
+    fn free_dicey_setups_round_trip_and_retain_times() {
+        let mut g = json!({
+            "variants":["free","dicey"],"players":[{"name":"A"},{"name":"B"}],
+            "state":{"stack":[
+                {"currplayer":1,"board":{"value":[]},"_timestamp":"2026-01-01T00:00:00Z"},
+                {"currplayer":2,"board":{"value":[["a4",["R",1]],["c3",["D",1]]]},
+                 "_results":[{"type":"place","what":"R","where":"a4"},{"type":"place","what":"D","where":"c3"}],
+                 "_timestamp":"2026-01-01T00:12:00Z"},
+                {"currplayer":1,"board":{"value":[["a4",["R",1]],["h5",["R",2]]]},
+                 "_results":[{"type":"place","what":"R","where":"h5"},{"type":"destroy","where":"c3"},{"type":"roll"}],
+                 "_timestamp":"2026-01-01T00:24:00Z","die":{"steps":1}},
+                {"currplayer":2,"board":{"value":[["a5",["R",1]],["h5",["R",2]]]},
+                 "_results":[{"type":"move","from":"a4","to":"a5"},{"type":"announce"},{"type":"roll"}],
+                 "_timestamp":"2026-01-01T00:29:00Z","die":{"steps":3}}
+            ]}
+        });
+        let p = played(&g).unwrap();
+        assert_eq!(p.moves[1], "rh5");
+        assert_eq!(p.step_limit, Some(3));
+        assert_eq!(p.times[2], Some(Duration::from_secs(300)));
+        let record = record_from_game(&g, &Ratings::default(), "play.abstractplay.com").unwrap();
+        let parsed = GameRecord::parse(&record).unwrap();
+        assert_eq!(parsed.tree.main_game().ply_count(), 3);
+        assert!(parsed.tree.free_setup());
+        g["variants"] = json!([]);
+        assert!(played(&g).is_err());
+    }
+
+    #[test]
+    fn standard_silver_placements_use_the_owner_even_for_uppercase_kinds() {
+        let mut g = game(include_str!("../tests/fixtures/std-game.json"));
+        let mut state = state_of(&g).unwrap();
+        let places: Vec<_> = howdah_arimaa::starting_setup(Color::Silver).iter().map(|p|
+            json!({"type":"place","what":p.piece.to_string().to_uppercase(),"where":p.square.to_string()})
+        ).collect();
+        state["stack"].as_array_mut().unwrap().push(json!({"currplayer":1,"_results":places}));
+        g["state"] = state;
+        let p = played(&g).unwrap();
+        assert_eq!(p.side, Some(Color::Gold));
+        assert!(p.moves[1].contains("ee7"));
     }
 
     #[test]

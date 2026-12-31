@@ -162,7 +162,7 @@ function reconcile() {
       startInterrupt(ourInterrupt);
     }
 
-    const blocked = periodBlocking() || winningInterrupt(claims(), anyClips()) != null;
+    const blocked = anyClips() || periodBlocking() || winningInterrupt(claims(), anyClips()) != null;
     if (blocked) {
       if (playingDefer && current) {
         current.offsetMs = pauseEventLine();
@@ -203,6 +203,7 @@ export function noteCountdown(patch: { periodAt?: number | null; clips?: boolean
 export function requestInterrupt(line: InterruptLine) {
   if (!enabled(line)) return;
   listen();
+  if (ourInterrupt === 'game-started' && line === 'your-turn') return;
   if (playingInterrupt) {
     stopEventLine();
     playingInterrupt = false;

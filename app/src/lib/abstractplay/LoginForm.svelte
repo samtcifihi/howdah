@@ -20,7 +20,7 @@
     if (key === seen) return;
     seen = key;
     username = saved ?? '';
-    remember = saved != null;
+    remember = false;
     password = '';
   });
 
@@ -53,16 +53,16 @@
     Remember password
   </label>
   <p class="hint small">
-    Howdah uses your password locally for Cognito sign-in and does not save it.
-    {#if remember}
-      The system credential store keeps a refresh token. Anyone using your unlocked account can log back in, even after
-      you log out.
-    {:else if abstractplay.savedUser}
-      Logging in will remove the saved login for this server.
+    Howdah never saves your password. Remembering saves your username or email in settings and a refresh token in the
+    system credential store. Anyone using your unlocked account can sign back in. Log out ends the session. Forget saved
+    login removes the saved credentials for this server.
+    {#if abstractplay.savedUser && !remember}
+      A temporary login leaves the saved account unchanged.
     {/if}
   </p>
   {#if abstractplay.legacy}<p class="error">
-      An older version stored this token in a readable file. Log in to move it to the system store or forget it below.
+      An older version stored this token in a readable file. Select Remember password and log in to move it to the
+      system store or forget it below.
     </p>{/if}
   {#if abstractplay.savedUser}
     <button type="button" class="subtle" disabled={abstractplay.busy} onclick={() => abstractplay.forget()}
@@ -70,6 +70,9 @@
     >
   {/if}
   {#if abstractplay.error}<p class="error" role="alert">{abstractplay.error}</p>{/if}
+  <button class="primary" type="submit" disabled={abstractplay.busy || !username.trim() || (!password && !usesSaved)}>
+    {abstractplay.busy ? 'Logging in…' : 'Log in'}
+  </button>
   <label class="check">
     <input
       type="checkbox"
@@ -79,11 +82,7 @@
     />
     The dev server
   </label>
-  <p class="hint small">play.dev.abstractplay.com. A remembered login here is kept apart from the main server.</p>
-
-    <button class="primary" type="submit" disabled={abstractplay.busy || !username.trim() || (!password && !usesSaved)}>
-    {abstractplay.busy ? 'Logging in…' : 'Log in'}
-  </button>
+  <p class="hint small">Saved logins are separate for the two servers.</p>
 </form>
 
 <style>

@@ -69,6 +69,18 @@
           arimaaCom
         />{/if}{/if}
   </div>
+  {#if ap && view.gameInfo.stepLimit != null && watch.state !== 'ended'}
+    <div class="note">
+      This turn allows {view.gameInfo.stepLimit}
+      {view.gameInfo.stepLimit === 1 ? 'step' : 'steps'}.
+    </div>
+  {/if}
+  {#if view.gameInfo.freeSetup && view.phase === 'setup' && view.playsLive}
+    <div class="note">
+      Choose a piece or Erase and click a square. Place at least one rabbit and keep rabbits off the goal rank. Traps
+      activate after Silver sets up.
+    </div>
+  {/if}
   {#if watch.detail}<div class="note">{watch.detail}</div>{/if}
   {#if playing && watch.side && watch.away[watch.side === 'gold' ? 1 : 0]}
     <div class="note" role="status">Your opponent isn't at the table; their clock keeps running.</div>
@@ -95,7 +107,9 @@
   {/if}
   {#if watch.refused}<div class="note warn" role="alert">{watch.refused}</div>{/if}
   {#if playing && view.sent != null}<div class="note" role="status">Sending your move…</div>{/if}
-  {#if watch.waiting && watch.state !== 'stopped'}
+  {#if ap && watch.waiting && watch.state === 'following'}
+    <div class="note" role="status">Waiting for the Arena clock to start.</div>
+  {:else if !ap && watch.waiting && watch.state !== 'stopped'}
     <div class="takeback" role="status">
       <span>Waiting for an opponent to sit</span>
       <span class="actions">

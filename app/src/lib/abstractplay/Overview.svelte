@@ -35,9 +35,7 @@
           {#each ap.yours.games.filter((g) => !g.live) as game (game.id)}<GameRow {game} mine />{/each}
           {#each ap.outgoing as c (c.id)}<ChallengeRow challenge={c} outgoing />{/each}
         </ul>
-        {#if ap.yours.games.length}<p class="hint">
-            Play sends your committed moves. Review opens a copy of the record.
-          </p>{/if}
+        {#if ap.yours.games.length}<p class="hint">Play sends your committed moves.</p>{/if}
       {/if}
     </section>
     <section class="card" aria-labelledby="ap-open-title">
@@ -63,11 +61,11 @@
           Online {#if lobby}<span class="count">{lobby.online.length}</span>{/if}
         </h2>
         <span class="spacer"></span>
-        <button class="icon" onclick={() => (ap.discord = true)}><Icon name="chat" size={16} /> Chat room</button>
+        <button class="icon" onclick={() => (ap.discord = true)}><Icon name="chat" size={16} /> Discord</button>
         <button class="icon" onclick={() => ap.show('players')}><Icon name="users" size={16} /> Players</button>
       </div>
       {#if !lobby}<p class="empty">…</p>
-      {:else if !lobby.online.length}<p class="empty">No Arimaa players seen in the last ten minutes.</p>
+      {:else if !lobby.online.length}<p class="empty">No players seen in the last ten minutes.</p>
       {:else}
         <ul class="chips" aria-label="Players online">
           {#each lobby.online.slice(0, onlineShown) as p (p.id)}

@@ -23,9 +23,13 @@
     const who = abstractplay.user ?? '';
     subjectId = '';
     error = null;
+    if (!who) {
+      error = 'Log in to read or edit your private note.';
+      return;
+    }
     let gone = false;
     void api
-      .abstractPlayGameNotes(id)
+      .abstractPlayGameNotes(abstractplay, id)
       .then((notes) => {
         if (gone) return;
         subjectId = side === 'gold' ? notes.goldId : notes.silverId;

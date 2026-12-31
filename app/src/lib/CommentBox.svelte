@@ -101,7 +101,7 @@
     if (!id || !who || !sameServer) return;
     let gone = false;
     void api
-      .abstractPlayGameNotes(id)
+      .abstractPlayGameNotes(abstractplay, id)
       .then((notes) => {
         if (gone || (abstractplay.user ?? '') !== who) return;
         gameNote = notes.note;
@@ -120,7 +120,7 @@
     gameNoteBusy = true;
     gameNoteError = null;
     try {
-      await api.abstractPlaySetGameNote(gameNoteId, gameNote);
+      await api.abstractPlaySetGameNote(abstractplay, gameNoteId, gameNote);
       gameNoteLoaded = gameNote;
     } catch (e) {
       gameNoteError = errorMessage(e);

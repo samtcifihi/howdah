@@ -63,7 +63,7 @@
   let preset = $state(untrack(() => pref('abstractplay.preset', 'apat')));
   let custom = $state(untrack(() => PRESETS.find((p) => p.id === preset)?.clock || pref('abstractplay.custom', '')));
   let seating = $state<Color | 'random'>(untrack(() => pref('abstractplay.seating', 'random') as Color | 'random'));
-  let duration = $state(untrack(() => pref('abstractplay.duration', '0')));
+  let duration = $state('0');
   const invited = untrack(() => abstractplay.newGame?.opponent);
   let opponent = $state(invited?.name ?? '');
   let setup = $state(untrack(() => pref('abstractplay.setup', 'default')));
@@ -118,7 +118,10 @@
     dialog.showModal();
   });
 
+  let savedCustom = untrack(() => pref('abstractplay.custom', ''));
   function pickPreset(id: string) {
+    if (preset === 'custom') savedCustom = custom;
+    if (id === 'custom' && savedCustom) custom = savedCustom;
     preset = id;
     const row = PRESETS.find((p) => p.id === id);
     if (row?.clock) custom = row.clock;
@@ -139,9 +142,8 @@
       return;
     }
     save('abstractplay.preset', preset);
-    save('abstractplay.custom', custom);
+    save('abstractplay.custom', preset === 'custom' ? custom : savedCustom);
     save('abstractplay.seating', seating);
-    if (open) save('abstractplay.duration', String(times));
     save('abstractplay.setup', setup);
     save('abstractplay.dicey', dicey ? '1' : '');
     save('abstractplay.hard', hard ? '1' : '0');
@@ -254,8 +256,8 @@
       <label for="ap-notes">Notes</label>
       <div class="stack">
         <textarea id="ap-notes" class:overflow={notesTooLong} bind:value={notes} rows="3"></textarea>
-        {#if !arena}<p class="count" class:over={notesTooLong}>{noteUnits}/128</p>{/if}
-        {#if notesTooLong}<p class="over">Extra: {notes.slice(128)}</p>{/if}
+        <p class="count" class:over={noteUnits > 128}>{noteUnits}/128</p>
+        {#if noteUnits > 128}<p class="over">Extra: {notes.slice(128)}</p>{/if}
       </div>
     </div>
     <p class="hint">
@@ -349,6 +351,7 @@
     font-size: 12px;
   }
   .over {
+    overflow-wrap: anywhere;
     color: var(--warn);
   }
   .segmented {

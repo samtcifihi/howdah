@@ -12,6 +12,8 @@ const none: GameInfoView = {
   gameId: null,
   abstractPlayId: null,
   abstractPlayDev: false,
+  freeSetup: false,
+  stepLimit: null,
 };
 
 describe('gameInfoText', () => {

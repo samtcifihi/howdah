@@ -480,6 +480,9 @@ impl GameParser {
             self.renumber = true;
             return Ok(());
         }
+        if name == "Variant" && value.split(',').any(|v| v.trim() == "Free") {
+            self.record.tree.enable_free_setup();
+        }
         self.record.set_tag(name, value);
         Ok(())
     }
