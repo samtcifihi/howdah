@@ -72,6 +72,9 @@ Arimaa only. The code is `crates/howdah-abstractplay` (the HTTP client),
   Dicey moves use the current roll as the step limit. The first turn
   of a regular Endless Endgame allows two steps. The server still
   checks submitted moves. Teaching undo has no takeback button.
+- The local database stores Free setups using all 64 squares. Older
+  builds cannot read those games. Ordinary games keep their existing
+  format. Standard opening statistics skip Free games.
 - Ratings come from Abstract Play's daily statistics
   (`https://records.abstractplay.com/_summary-ratings.json`), which the
   production and dev servers share. The rows are `ratings.highest` in

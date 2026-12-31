@@ -228,6 +228,17 @@ impl GameData {
             .filter(|(n, _)| !COLUMN_TAGS.contains(&n.as_str()) && !TREE_TAGS.contains(&n.as_str()))
             .cloned()
             .collect();
+        // AP's displayed ratings include the deviation ("500 (350)").
+        // Keep those as text when the integer columns cannot represent them.
+        if matches!(g.site.as_deref(), Some("play.abstractplay.com" | "play.dev.abstractplay.com")) {
+            for (index, key) in ["GoldRating", "SilverRating"].iter().enumerate() {
+                if g.players[index].rating.is_none()
+                    && let Some(value) = tag(key)
+                {
+                    g.tags.push((key.to_string(), value));
+                }
+            }
+        }
         let tree = &record.tree;
         let end = *tree.main_line().last().expect("the root at least");
         g.result = tree[end].result().map(StoredResult::from_result);
@@ -446,7 +457,8 @@ struct Encoded {
 
 fn encode(tree: &GameTree) -> Result<Encoded> {
     let main = tree.main_line();
-    let moves = codec::encode_line(main[1..].iter().map(|&n| tree[n].mv().expect("a move")))?;
+    let moves =
+        codec::encode_line_for(main[1..].iter().map(|&n| tree[n].mv().expect("a move")), tree.free_setup())?;
     let mut refs: HashMap<NodeId, i64> = main.iter().enumerate().map(|(i, &n)| (n, i as i64)).collect();
     let mut variations = Vec::new();
     let last = main.len() - 1;
@@ -465,7 +477,7 @@ fn encode(tree: &GameTree) -> Result<Encoded> {
             .collect();
         while let Some((n, parent, ord)) = stack.pop() {
             let mut bytes = Vec::new();
-            codec::encode_move(&mut bytes, tree[n].mv().expect("a move"))?;
+            codec::encode_move_for(&mut bytes, tree[n].mv().expect("a move"), tree.free_setup())?;
             let id = next;
             next += 1;
             refs.insert(n, -id);
@@ -1031,6 +1043,10 @@ fn load_with(conn: &Connection, id: i64, with_moves: bool) -> Result<GameData> {
         let mut at = tree.root();
         refs.push(at);
         let mut r = Reader::line(&blob).map_err(|e| Error::Moves(id, e))?;
+        // Keep the rules even for a board saved before Gold places.
+        if r.free {
+            tree.enable_free_setup();
+        }
         while !r.is_empty() {
             at = r.add_next(&mut tree, at).map_err(|e| Error::Moves(id, e))?;
             refs.push(at);
