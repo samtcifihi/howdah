@@ -4152,7 +4152,7 @@ impl Session {
         // clock runs until the server confirms or the move is refused.
         let running_side = if m.outgoing.is_some() { self.live_side().opponent() } else { self.live_side() };
         let running = (self.live_result().is_none() && !m.clock_stopped)
-            .then(|| running_side)
+            .then_some(running_side)
             .filter(|s| clock.tc(*s).is_some());
         let (elapsed, allowance) = match running {
             Some(side) => {
