@@ -47,7 +47,7 @@ pub async fn login(
         .map_err(|_| Error::Api("could not prepare the Cognito password proof".into()))?;
     let started = cognito(
         http,
-        "AWSCognitoIdentityProviderService.InitiateAuth",
+        Operation::Start,
         json!({
             "AuthFlow": "USER_SRP_AUTH",
             "ClientId": client_id,
@@ -62,16 +62,8 @@ pub async fn login(
     let responses = srp
         .process_challenge(challenge)
         .map_err(|_| Error::Api("could not prepare the Cognito password proof".into()))?;
-    let answered = cognito(
-        http,
-        "AWSCognitoIdentityProviderService.RespondToAuthChallenge",
-        json!({
-            "ChallengeName": "PASSWORD_VERIFIER",
-            "ClientId": client_id,
-            "ChallengeResponses": responses,
-        }),
-    )
-    .await?;
+    let answered =
+        cognito(http, Operation::Prove, password_verifier_request(&started, client_id, responses)).await?;
     tokens_from(&answered, None, username, client_id)
 }
 
@@ -80,7 +72,7 @@ pub async fn login(
 pub async fn refresh(http: &reqwest::Client, refresh_token: &str, client_id: &str) -> Result<Tokens, Error> {
     let answered = cognito(
         http,
-        "AWSCognitoIdentityProviderService.InitiateAuth",
+        Operation::Refresh,
         json!({
             "AuthFlow": "REFRESH_TOKEN_AUTH",
             "ClientId": client_id,
@@ -92,32 +84,96 @@ pub async fn refresh(http: &reqwest::Client, refresh_token: &str, client_id: &st
 }
 
 pub(crate) async fn revoke(http: &reqwest::Client, token: &str, client_id: &str) -> Result<(), Error> {
-    cognito(
-        http,
-        "AWSCognitoIdentityProviderService.RevokeToken",
-        json!({"Token":token,"ClientId":client_id}),
-    )
-    .await?;
+    cognito(http, Operation::Revoke, json!({"Token":token,"ClientId":client_id})).await?;
     Ok(())
 }
 
+// A challenge may include a stateful session. Return it unchanged to the
+// same Cognito endpoint, as AWS requires, without persisting or logging it.
+fn password_verifier_request(started: &Value, client_id: &str, responses: HashMap<String, String>) -> Value {
+    let mut request = json!({
+        "ChallengeName": "PASSWORD_VERIFIER",
+        "ClientId": client_id,
+        "ChallengeResponses": responses,
+    });
+    if let Some(session) = started.get("Session").and_then(Value::as_str) {
+        request["Session"] = json!(session);
+    }
+    request
+}
+
+#[derive(Clone, Copy)]
+enum Operation {
+    Start,
+    Prove,
+    Refresh,
+    Revoke,
+}
+
+impl Operation {
+    fn target(self) -> &'static str {
+        match self {
+            Self::Start | Self::Refresh => "AWSCognitoIdentityProviderService.InitiateAuth",
+            Self::Prove => "AWSCognitoIdentityProviderService.RespondToAuthChallenge",
+            Self::Revoke => "AWSCognitoIdentityProviderService.RevokeToken",
+        }
+    }
+
+    fn stage(self) -> &'static str {
+        match self {
+            Self::Start => "starting password sign-in",
+            Self::Prove => "verifying the password proof",
+            Self::Refresh => "renewing the session",
+            Self::Revoke => "revoking the session",
+        }
+    }
+}
+
 // Never relay a raw authentication response (including proxy errors) to the UI.
-fn rejection(value: &Value) -> Error {
-    Error::Api(match value.get("__type").and_then(Value::as_str).unwrap_or("").rsplit('#').next() {
-        Some("NotAuthorizedException" | "UserNotFoundException") => "Login refused. Check your username and password or enter your password again if the saved login expired.",
+// The operation is known locally, and only fixed strings are returned.
+fn rejection(operation: Operation, value: &Value) -> Error {
+    let code = value.get("__type").and_then(Value::as_str).unwrap_or("").rsplit('#').next();
+    let reason = match code {
+        Some("NotAuthorizedException" | "UserNotFoundException") => match operation {
+            Operation::Start => "Sign-in refused. Check your login name and the selected server.",
+            Operation::Prove => {
+                "Password proof refused. Check your login name and password, and that your computer's date and time are correct."
+            }
+            Operation::Refresh => {
+                "Saved session refused (expired, revoked or invalid). Log in again with your password."
+            }
+            Operation::Revoke => "Session revocation refused.",
+        },
         Some("UserNotConfirmedException") => "Confirm your account on Abstract Play first.",
         Some("PasswordResetRequiredException") => "Reset your password on Abstract Play first.",
         Some("TooManyRequestsException" | "LimitExceededException") => "Too many requests. Try again later.",
+        Some("InvalidParameterException") => "Cognito rejected an authentication parameter.",
+        Some("ResourceNotFoundException") => "Cognito could not find the configured authentication service.",
         _ => "Cognito could not complete the request.",
-    }.into())
+    };
+    let detail = match (code, value["message"].as_str()) {
+        (Some("NotAuthorizedException"), Some("Incorrect username or password.")) => {
+            "; credentials or password proof rejected"
+        }
+        (Some("NotAuthorizedException"), Some("Invalid session for the user, session is expired.")) => {
+            "; challenge session expired"
+        }
+        (Some("NotAuthorizedException"), Some("Invalid session for the user.")) => {
+            "; invalid challenge session"
+        }
+        (Some("NotAuthorizedException"), Some("Refresh Token has expired")) => "; refresh token expired",
+        (Some("NotAuthorizedException"), Some("Refresh Token has been revoked")) => "; refresh token revoked",
+        _ => "",
+    };
+    Error::Api(format!("{reason} (Cognito: {}{detail})", operation.stage()))
 }
 
-async fn cognito(http: &reqwest::Client, target: &str, body: Value) -> Result<Value, Error> {
+async fn cognito(http: &reqwest::Client, operation: Operation, body: Value) -> Result<Value, Error> {
     let url = format!("https://cognito-idp.{COGNITO_REGION}.amazonaws.com/");
     let response = http
         .post(url)
         .header("content-type", "application/x-amz-json-1.1")
-        .header("x-amz-target", target)
+        .header("x-amz-target", operation.target())
         .json(&body)
         .send()
         .await
@@ -126,7 +182,7 @@ async fn cognito(http: &reqwest::Client, target: &str, body: Value) -> Result<Va
     let text = response.text().await.map_err(|e| Error::Network(e.to_string()))?;
     let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
     if !status.is_success() {
-        return Err(rejection(&value));
+        return Err(rejection(operation, &value));
     }
     Ok(value)
 }
@@ -225,10 +281,34 @@ mod tests {
     }
 
     #[test]
+    fn a_password_challenge_preserves_the_optional_session() {
+        let make = |started: Value| {
+            password_verifier_request(
+                &started,
+                "test-app",
+                HashMap::from([("USERNAME".into(), "Ada".into())]),
+            )
+        };
+        let with = make(json!({"Session":"test-session"}));
+        assert_eq!(with["Session"], "test-session");
+        assert_eq!(with["ChallengeResponses"]["USERNAME"], "Ada");
+        assert_eq!(with["ClientId"], "test-app");
+        assert!(make(json!({})).get("Session").is_none());
+    }
+
+    #[test]
     fn malformed_tokens_and_auth_errors_never_return_the_input() {
         let response = json!({"__type":"NotAuthorizedException","message":"echoed-secret",
             "AuthenticationResult":{"IdToken":"echoed-secret","RefreshToken":"also-secret"}});
-        assert!(!rejection(&response).to_string().contains("secret"));
+        for operation in [Operation::Start, Operation::Prove, Operation::Refresh, Operation::Revoke] {
+            let error = rejection(operation, &response).to_string();
+            assert!(!error.contains("secret"));
+            assert!(error.contains(operation.stage()));
+        }
+        assert!(rejection(Operation::Refresh, &response).to_string().contains("Saved session refused"));
+        assert!(rejection(Operation::Prove, &response).to_string().contains("Password proof refused"));
+        let expired = json!({"__type":"NotAuthorizedException","message":"Invalid session for the user, session is expired."});
+        assert!(rejection(Operation::Prove, &expired).to_string().contains("challenge session expired"));
         let Err(err) = tokens_from(&response, None, "Ada", "app") else { panic!("malformed token") };
         assert!(!err.to_string().contains("secret"));
     }

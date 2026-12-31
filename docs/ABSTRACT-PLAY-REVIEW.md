@@ -13,6 +13,15 @@ shared HTTP parser now extracts the RPC payload and honors both status
 codes before account confirmation or any other operation. The account
 ID must still match the Cognito subject.
 
+**2026-12-31 follow-up:** Cognito refused a subsequent password sign-in even
+though that account could sign in to AP's website. The app previously used
+one generic rejection for password sign-in and token renewal. Errors now
+identify the failing Cognito operation and selected known rejection reasons,
+without relaying the raw response. The SRP response also preserves the
+optional challenge session returned by Cognito as specified by AWS. This
+does not establish the cause of the live rejection; a successful live
+password sign-in still needs to be checked.
+
 **The most consequential local issue was the remembered login.** The old client
 wrote a reversibly obfuscated Cognito refresh token to a configuration file.
 Someone able to read a copy could potentially renew the session without the
